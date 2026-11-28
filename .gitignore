@@ -17,6 +17,7 @@
 
 # next.js
 /.next/
+/.next-dev-*/
 /.next-e2e/
 /.next-kombai-*/
 /out/
@@ -55,3 +56,11 @@ next-env.d.ts
 
 # Supabase CLI local state
 /supabase/.temp/
+
+# Private database backups and connection material must stay outside this repo.
+*.dump
+*.backup
+pgpass.conf
+pg_service.conf
+prod-ca-*.crt
+/PlanetLS-prive/

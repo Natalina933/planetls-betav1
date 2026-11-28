@@ -1,0 +1,6 @@
+{
+  "status": "confirmed-development",
+  "developmentProjectRef": "rhvyvpuqnsgrgacbwwqf",
+  "productionProjectRefs": ["dyqlixssykeecvtqmcxh"],
+  "evidence": "2026-11-28 — Vérifications manuelles déclarées par la propriétaire dans DEV-CLOUD-02 et DEV-CLOUD-03 : développement Supabase planetls-staging, référence rhvyvpuqnsgrgacbwwqf, Healthy ; production Supabase planetls-beta-v2, référence dyqlixssykeecvtqmcxh, utilisée par Vercel planetls-betav1 (branche master, SUPABASE_URL et NEXT_PUBLIC_SUPABASE_URL). Références distinctes. Saisie manuelle des quatre variables staging déclarée terminée dans DEV-CLOUD-03. Aucune lecture automatique Vercel réussie revendiquée ; les contrôles automatisés de clés et de schéma sont documentés séparément dans le Master Plan."
+}

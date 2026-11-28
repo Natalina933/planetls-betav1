@@ -90,6 +90,7 @@ export default function LoginPage() {
       });
       const payload = (await response.json().catch(() => ({}))) as {
         email?: string;
+        password?: string;
         workspace?: WorkspaceKey;
       };
 
@@ -97,11 +98,13 @@ export default function LoginPage() {
         throw new Error("Compte de travail indisponible");
       }
 
-      setFormData({ email: payload.email, password: "" });
+      setFormData({ email: payload.email, password: payload.password ?? "" });
       setErrors({});
       setSelectedWorkspace(workspace);
       setQuickLoginMessage(
-        "L’adresse de cet espace est prête. Saisissez le mot de passe du compte.",
+        payload.password
+          ? "Identifiants de test locaux prêts. Cliquez sur Se connecter."
+          : "Adresse prête. Mot de passe de test non configuré : saisissez-le pour vous connecter.",
       );
       window.history.replaceState(null, "", `/login?workspace=${workspace}`);
     } catch {
@@ -503,7 +506,7 @@ export default function LoginPage() {
             {quickLoginMessage ? (
                   <p className={styles.quickAccessMessage} role="status">
                     {selectedWorkspace ? (
-                      <span>✓ Espace {workspacePresentation[selectedWorkspace].label} sélectionné</span>
+                      <span>✓ Espace {workspacePresentation[selectedWorkspace].label} sélectionné. </span>
                     ) : null}
                     <span>{quickLoginMessage}</span>
                   </p>

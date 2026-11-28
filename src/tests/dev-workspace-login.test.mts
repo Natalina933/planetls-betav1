@@ -84,6 +84,36 @@ test("la sélection locale lit un seul profil actif et renvoie uniquement son ad
   assert.deepEqual(filters, [["role", "owner"], ["status", "active"], ["email", "workspace+owner@example.test"]]);
 });
 
+test("les quatre espaces préremplissent uniquement les mots de passe de test explicites", async () => {
+  for (const workspace of ["owner", "concierge", "provider", "admin"]) {
+    const { handlers } = loadRoute({ [`PLS_LOCAL_${workspace.toUpperCase()}_PASSWORD`]: "fixture-only" });
+    const response = await handlers.POST(new NextRequest("http://127.0.0.1:3100/api/auth/dev-workspace-login", {
+      method: "POST", body: JSON.stringify({ workspace }),
+    }));
+    assert.equal(response.status, 200);
+    const payload = await response.json();
+    assert.equal(payload.password, "fixture-only");
+    assert.equal(payload.workspace, workspace);
+    assert.equal(payload.href, `/dashboard/${workspace}`);
+  }
+  const { handlers } = loadRoute({ ADMIN_PASSWORD: "never-use-real-admin-password" });
+  assert.equal((await (await handlers.POST(request("POST"))).json()).password, undefined);
+});
+
+test("le mot de passe commun reste explicite et une origine étrangère est refusée", async () => {
+  const { handlers } = loadRoute({ WORKSPACE_PASSWORD: "fixture-common" });
+  assert.equal((await (await handlers.POST(request("POST"))).json()).password, "fixture-common");
+  const foreign = new NextRequest("http://127.0.0.1:3100/api/auth/dev-workspace-login", {
+    method: "POST", headers: { origin: "https://example.test" }, body: JSON.stringify({ workspace: "owner" }),
+  });
+  assert.equal((await handlers.POST(foreign)).status, 403);
+  const internalAlias = new NextRequest("http://localhost:3100/api/auth/dev-workspace-login", {
+    method: "POST", headers: { host: "127.0.0.1:3100", origin: "http://127.0.0.1:3100" },
+    body: JSON.stringify({ workspace: "owner" }),
+  });
+  assert.equal((await handlers.POST(internalAlias)).status, 200);
+});
+
 test("NextAuth refuse les identifiants rejetés et conserve la connexion Supabase standard", async () => {
   for (const outcome of ["refus", "erreur", "succès"]) {
     const client = {

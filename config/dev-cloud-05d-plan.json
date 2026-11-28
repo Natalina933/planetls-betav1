@@ -1,0 +1,79 @@
+{
+    "mission":  "DEV-CLOUD-05D",
+    "stagingProjectRef":  "rhvyvpuqnsgrgacbwwqf",
+    "forbiddenProjectRefs":  [
+                                 "dyqlixssykeecvtqmcxh"
+                             ],
+    "deploymentBlocked":  true,
+    "publicBetaNoGo":  true,
+    "stagingRestoreVerified":  false,
+    "remoteWritesAuthorized":  false,
+    "inspectionsReplayAllowed":  false,
+    "historicalStorageReconstructionAllowed":  false,
+    "migrations":  [
+                       {
+                           "order":  1,
+                           "version":  "20261016100000",
+                           "file":  "supabase/migrations/20261016100000_profiles_authorization_guard.sql",
+                           "sha256":  "0e00abb363acbf4b4a0142a642292b35d38d07644342c3715ba20b0d616b6370",
+                           "status":  "candidate-not-approved",
+                           "stagingPhysicalDiffVerified":  false
+                       },
+                       {
+                           "order":  2,
+                           "version":  "20260922120000",
+                           "file":  "supabase/migrations/20260922120000_add_profiles_service_mode.sql",
+                           "sha256":  "d471d661334eb5e8ef0b71ef2a594cfb3507ea37757375992dcce6c2506b1ed9",
+                           "status":  "candidate-not-approved",
+                           "stagingPhysicalDiffVerified":  false
+                       },
+                       {
+                           "order":  3,
+                           "version":  "20261005143000",
+                           "file":  "supabase/migrations/20261005143000_profiles_geocoding_fields.sql",
+                           "sha256":  "aa06d106b00153036e179fc6df4d8e77b9b4088ff6472140a530123befec3b81",
+                           "status":  "candidate-not-approved",
+                           "stagingPhysicalDiffVerified":  false
+                       },
+                       {
+                           "order":  4,
+                           "version":  "20260920120000",
+                           "file":  "supabase/migrations/20260920120000_collaboration_contract_drafts.sql",
+                           "sha256":  "caaecdd9d10000442c2c031986c4cc6d0134751cb2bf768b6710ac43cdc84a72",
+                           "status":  "candidate-not-approved",
+                           "stagingPhysicalDiffVerified":  false
+                       },
+                       {
+                           "order":  5,
+                           "version":  "20260920130000",
+                           "file":  "supabase/migrations/20260920130000_contract_conditions_agreement.sql",
+                           "sha256":  "190df8b43b2f70cecb12c315937a3e92823dc0cd2564da2478d334d1fb526f44",
+                           "status":  "candidate-not-approved",
+                           "stagingPhysicalDiffVerified":  false
+                       },
+                       {
+                           "order":  6,
+                           "version":  "20260920140000",
+                           "file":  "supabase/migrations/20260920140000_service_request_quote_award.sql",
+                           "sha256":  "7e9fbae383218eb1157c0f42fff145f09c1897af496e57b9f81dcf39a907114a",
+                           "status":  "candidate-not-approved",
+                           "stagingPhysicalDiffVerified":  false
+                       },
+                       {
+                           "order":  7,
+                           "version":  "20260921120000",
+                           "file":  "supabase/migrations/20260921120000_allow_multi_housing_collaborations.sql",
+                           "sha256":  "fae2eb168740042449c32c765753133b16b1ea275af76f5fcd74b6f00c7063b1",
+                           "status":  "candidate-not-approved",
+                           "stagingPhysicalDiffVerified":  false
+                       },
+                       {
+                           "order":  8,
+                           "version":  "20260921130000",
+                           "file":  "supabase/migrations/20260921130000_contract_internal_signatures.sql",
+                           "sha256":  "e29f4dae89462bde4a7ef6364a5a8ef73d2e7193ef20c055d4caa9e365d44abd",
+                           "status":  "candidate-not-approved",
+                           "stagingPhysicalDiffVerified":  false
+                       }
+                   ]
+}
