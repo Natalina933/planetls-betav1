@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "skills": {
+    "work-with-kombai": {
+      "source": "kombai-io/agent-plugins",
+      "commit": "3de62a894be3e068a7183ef0410acbc8d37ceeae",
+      "sourceType": "github",
+      "skillPath": "skills/work-with-kombai/SKILL.md",
+      "computedHash": "7807d5c392397f51d5df1fe9efcd639d923b9a029c31872e738071de85522202"
+    }
+  }
+}

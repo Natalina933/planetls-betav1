@@ -16,6 +16,30 @@
 - Un **audit** est une analyse factuelle et datee du code, des migrations, des tests et, si applicable, des donnees ou integrations. Il produit des preuves, ecarts et prochaines actions ; il ne remplace pas le Master Plan.
 - Un **workflow** est une chaine de transitions metier ou techniques, avec declencheur, acteur ou systeme responsable, permissions, donnees persistantes, erreurs et resultat attendu.
 
+
+### Niveau de preuve
+
+Dans les audits et les conclusions techniques, qualifier les constats importants :
+
+- ✅ Vérifié dans le code : citer les fichiers concernés et préciser les tests exécutés, le cas échéant.
+- 🟡 Déduit du code mais non testé : expliciter le raisonnement et la vérification restante.
+- 🔴 Hypothèse à confirmer : indiquer les éléments manquants pour conclure.
+
+Une lecture du code ne prouve pas le fonctionnement en exécution ni l'état de la production. Ne pas présenter une déduction ou une hypothèse comme un résultat testé.
+
+### Préservation du comportement existant
+
+- Avant toute modification, identifier les fonctionnalités directement impactées, dans le périmètre de la demande.
+- Ne pas modifier volontairement un comportement existant sans demande explicite.
+- Vérifier la non-régression des comportements concernés avec des contrôles proportionnés.
+- Signaler toute régression potentielle et toute vérification restante dans le compte rendu final.
+
+### Réutilisation avant création
+
+- Avant de créer un composant, un hook, un service, un type, une modal ou une page, rechercher un équivalent existant dans les dossiers concernés.
+- Privilégier sa réutilisation ou son extension lorsque cela répond au besoin, sans refactorisation hors périmètre.
+- Éviter les duplications de logique métier.
+
 ### Migrations et permissions Supabase
 
 - Toute migration doit etre testee sur une base locale fraiche et sur une base existante representative avant d'etre declaree terminee. Si un rollback, une sauvegarde ou une previsualisation est necessaire, son statut doit etre documente.
@@ -32,6 +56,18 @@ Statuts autorisés : `✅ Terminé`, `🟡 En cours`, `🟠 Partiel`, `🔴 À f
 Priorités : `P0 Critique`, `P1 Prioritaire`, `P2 Important`, `P3 Confort`, `P4 Évolution future`.
 
 Les petites corrections typographiques ou purement visuelles ne nécessitent pas de mise à jour, sauf si elles changent une règle commune du design system.
+
+## Principes d'architecture PlanetLS
+
+Ces principes guident les évolutions ; ils ne constituent pas une preuve de conformité de tous les parcours existants.
+
+- Source de vérité des données métier persistées : Supabase.
+- Frontend : Next.js.
+- Authentification : Supabase Auth ; sessions applicatives gérées par NextAuth.
+- Permissions : politiques RLS et contrôles serveur adaptés aux parcours ; les accès privilégiés doivent être explicitement autorisés.
+- Isolation multi-tenant obligatoire pour les données et parcours concernés, à vérifier dans chaque évolution.
+- Pas de duplication de logique métier ; privilégier la réutilisation des composants existants.
+- Les workflows sont pilotés par les statuts métiers et leurs transitions autorisées.
 
 ## Vérification de fin de mission importante
 
