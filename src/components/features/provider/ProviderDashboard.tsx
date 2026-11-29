@@ -18,6 +18,8 @@ import {
 import { DashboardLoadingScreen } from "@/components/dashboard";
 import { Alert, ButtonLink } from "@/components/ui";
 import { getProviderInterventionHref } from "@/app/dashboard/provider/interventionLinks";
+import { isOpenProviderIntervention } from "@/app/dashboard/provider/planning/upcoming";
+import { getInterventionsForDate } from "@/app/dashboard/provider/planning/presentation";
 import { formatCurrencyAmount, formatDateValue } from "@/app/utils/formatters";
 import { DashboardOnboardingSummary } from "@/features/onboarding-assistant";
 import { DashboardEmptyState, getDashboardMissionPaceMeta } from "@/app/components/dashboard/saas";
@@ -124,10 +126,6 @@ function getQuoteStatusLabel(status: string | null | undefined) {
   }
 }
 
-function isOpenIntervention(status: string | null | undefined) {
-  return !["completed", "cancelled", "canceled"].includes((status ?? "").trim().toLowerCase());
-}
-
 function isPendingIntervention(status: string | null | undefined) {
   return (status ?? "").trim().toLowerCase() === "pending";
 }
@@ -210,12 +208,11 @@ export default function ProviderDashboardPage() {
 
   const proposedMissions = useMemo(() => interventions.filter((item) => isPendingIntervention(item.status)), [interventions]);
   const acceptedMissions = useMemo(() => interventions.filter((item) => isAcceptedIntervention(item.status)), [interventions]);
-  const openMissions = useMemo(() => interventions.filter((item) => isOpenIntervention(item.status)), [interventions]);
+  const openMissions = useMemo(() => interventions.filter((item) => isOpenProviderIntervention(item.status)), [interventions]);
 
   const interventionsToday = useMemo(
     () =>
-      acceptedMissions
-        .filter((item) => isToday(item.scheduled_start))
+      getInterventionsForDate(acceptedMissions, new Date())
         .sort(
           (a, b) =>
             (getDateTime(a.scheduled_start)?.getTime() ?? 0) - (getDateTime(b.scheduled_start)?.getTime() ?? 0),

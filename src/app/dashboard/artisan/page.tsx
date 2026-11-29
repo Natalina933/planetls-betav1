@@ -2,8 +2,8 @@
  * Page de planification artisan accessible depuis le dashboard
  */
 
-import { PlanningArtisan } from "./PlanningArtisan";
+import { redirect } from "next/navigation";
 
 export default function ArtisanPlanningPage() {
-  return <PlanningArtisan />;
+  redirect("/dashboard/provider/planning");
 }

@@ -1,0 +1,67 @@
+.workspace { min-width: 0; padding: var(--ds-space-4); border-radius: var(--ds-radius-card); background: var(--ds-color-background); color: var(--ds-color-text-primary); }
+.workspace > div > section:first-child {
+  h1 { color: var(--ds-color-text-primary); }
+  p { color: var(--ds-color-text-secondary); }
+}
+.planning {
+  min-width: 0;
+  color: var(--ds-color-text-primary);
+  h2, h3, p { margin: 0; }
+  a, p { overflow-wrap: anywhere; }
+  p { color: var(--ds-color-text-secondary); }
+  h2, h3 { color: var(--ds-color-text-primary); }
+  button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid var(--ds-color-accent); outline-offset: 3px; }
+}
+.toolbar { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: var(--ds-space-4); }
+.summary span { color: var(--ds-color-text-primary); background: var(--ds-color-surface-soft); border: var(--ds-border-subtle); }
+.toolbar > * { min-width: 0; max-width: 100%; }
+.period { font-size: var(--ds-text-lg); text-transform: capitalize; }
+.eventCard { min-width: 0; color: var(--ds-color-text-primary); background: var(--ds-color-surface); }
+.eventCard a { color: var(--ds-color-text-primary); }
+.eventDates { display: grid; gap: var(--ds-space-1); color: var(--ds-color-text-secondary); font-size: var(--ds-text-sm); }
+.planning .weekBoard { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.weekBoard > article { min-width: 0; padding: var(--ds-space-2); background: var(--ds-color-surface-soft); border-color: var(--ds-color-border); }
+.weekBoard .eventCard { padding: var(--ds-space-2); }
+.weekBoard .eventCard h3 { font-size: var(--ds-text-sm); }
+.weekBoard p { color: var(--ds-color-text-secondary); }
+.dayButton, .moreButton {
+  appearance: none; border: 1px solid transparent; border-radius: var(--ds-radius-control);
+  background: transparent; color: var(--ds-color-text-primary); font: inherit; cursor: pointer;
+  min-height: 44px; min-width: 0; padding: var(--ds-space-1); overflow-wrap: anywhere;
+}
+.dayButton { display: grid; align-content: start; gap: var(--ds-space-1); text-align: center; font-weight: 700; width: 100%; }
+.dayButton span { font-size: var(--ds-text-xs); font-weight: 500; }
+.dayButton[aria-current="date"] { text-decoration: underline; text-underline-offset: 4px; }
+.dayButton[aria-pressed="true"] { border-color: var(--ds-color-accent); background: var(--ds-color-surface-soft); }
+.dayButton:hover, .moreButton:hover { background: var(--ds-color-surface-soft); }
+.dayCount { min-height: 1em; }
+.planning .monthGrid { gap: var(--ds-space-2); }
+.monthGrid > div { color: var(--ds-color-text-primary); background: var(--ds-color-surface-soft); }
+.planning .monthCell { min-width: 0; padding: var(--ds-space-2); border-color: var(--ds-color-border); }
+.monthEvent { color: var(--ds-color-text-primary); background: var(--ds-color-surface-soft); }
+.outsideMonth .dayButton { color: var(--ds-color-text-muted); }
+.selectedDay { display: grid; gap: var(--ds-space-3); border-top: var(--ds-border-subtle); padding-top: var(--ds-space-4); }
+.selectedDay h2 { font-size: var(--ds-text-lg); text-transform: capitalize; }
+.srOnly { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+:global([data-theme="mucha-dark"]) .eventCard > span,
+:global([data-theme="mucha-dark"]) .eventCard > div:first-child > span {
+  // Keep the existing status/priority labels and icons legible on dark surfaces.
+  color: var(--ds-color-text-primary);
+  background: var(--ds-color-surface-soft);
+  border-color: var(--ds-color-border);
+}
+@media (max-width: 1200px) { .planning .weekBoard { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 768px) { .planning .weekBoard { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) {
+  .workspace { padding: var(--ds-space-2); }
+  .planning .weekBoard { grid-template-columns: 1fr; }
+  .planning .monthGrid { gap: var(--ds-space-1); }
+  .planning .monthCell { min-height: 76px; padding: 0; }
+  .monthEvent { display: none; }
+  .toolbar { align-items: stretch; }
+  .toolbar > * { width: 100%; }
+  .toolbar > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .planning .toolbar button { min-width: 0; padding-inline: var(--ds-space-2); white-space: nowrap; }
+  .toolbar button:nth-child(2) { grid-column: 1 / -1; order: 3; }
+  .period, .selectedDay h2 { font-size: var(--ds-text-base); }
+}

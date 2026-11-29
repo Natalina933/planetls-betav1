@@ -95,6 +95,8 @@ const nextConfig = {
 
   async redirects() {
     return [
+      { source: "/dashboard/artisan", destination: "/dashboard/provider/planning", permanent: false },
+      { source: "/dashboard/artisan/planning", destination: "/dashboard/provider/planning", permanent: false },
       {
         source: "/inscription",
         destination: "/complete-registration",
