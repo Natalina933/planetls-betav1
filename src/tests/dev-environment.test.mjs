@@ -122,3 +122,12 @@ test("fichiers : doublons et encodage invalide refusés sans modifier la source"
   fs.unlinkSync(file);
   fs.rmdirSync(dir);
 });
+
+test("staging explicite : secrets distincts et aucune reprise locale", () => {
+ const credentials={WORKSPACE_QUICK_LOGIN_ENABLED:"true",PLS_STAGING_OWNER_EMAIL:"owner@example.test",PLS_STAGING_OWNER_PASSWORD:"fixture-staging",PLS_LOCAL_OWNER_PASSWORD:"fixture-local"};
+ const env=cloud({credentials,inherited:{PLS_STAGING_OWNER_PASSWORD:"inherited-secret"}});
+ assert.equal(env.WORKSPACE_QUICK_LOGIN_ENABLED,"true");
+ assert.equal(env.PLS_STAGING_OWNER_PASSWORD,credentials.PLS_STAGING_OWNER_PASSWORD);
+ assert.equal(env.PLS_LOCAL_OWNER_PASSWORD,"");
+ assert.equal(local({credentials}).PLS_STAGING_OWNER_PASSWORD,"");
+});

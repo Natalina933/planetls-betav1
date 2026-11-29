@@ -22,6 +22,8 @@
     "inspect:remote:admin-schema": "node scripts/inspect-remote-admin-schema.mjs",
     "seed:admin:kpis": "node scripts/seed-admin-workspace-kpis.mjs",
     "test:e2e": "playwright test",
+    "test:dev-login": "node --experimental-strip-types --test src/tests/dev-workspace-login.test.mts src/tests/dev-environment.test.mjs src/tests/staging-test-accounts.test.mjs src/tests/current-profile-read.test.mts && playwright test --config e2e/dev-quick-login.config.ts",
+    "test:profiles:rls:local": "node scripts/p2-08f/test-local.mjs",
     "test:e2e:headed": "playwright test --headed",
     "test:e2e:install": "playwright install chromium",
     "check:migrations": "node scripts/check-migration-governance.mjs",

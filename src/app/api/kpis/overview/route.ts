@@ -171,6 +171,7 @@ function buildUnavailablePayload(windowDays: number, reason: string): KpiOvervie
 }
 
 function canUseWorkspaceFallback(req: NextRequest) {
+  if (process.env.PLANETLS_DEV_MODE === "cloud") return false;
   if (!isDevWorkspaceAuthEnabled()) return false;
   const host = req.nextUrl.hostname.toLowerCase();
   return host === "localhost" || host === "127.0.0.1";

@@ -71,25 +71,28 @@ export function buildDevEnvironment({ mode, config, review, credentials = {}, in
   // are case-insensitive: remove inherited aliases before spawning the child.
   // Never modify process.env, the caller's object, the registry or VS Code.
   const owned = new Set([...supabaseKeys,
-    "NODE_ENV", "PLANETLS_DEV_MODE", "NEXTAUTH_URL", "AUTH_URL", "NEXT_PUBLIC_SITE_URL",
+    "PLANETLS_DEV_LAUNCHER", "PLANETLS_DEV_TARGET", "NODE_ENV", "PLANETLS_DEV_MODE", "NEXTAUTH_URL", "AUTH_URL", "NEXT_PUBLIC_SITE_URL",
     "AUTH_SECRET", "NEXTAUTH_SECRET", "WORKSPACE_QUICK_LOGIN_ENABLED", "LOCAL_E2E_MODE",
     "TARGET_EMAIL", "ADMIN_EMAIL", "WORKSPACE_PASSWORD", "ADMIN_PASSWORD", "NEXT_DIST_DIR",
-    ...["OWNER", "CONCIERGE", "PROVIDER", "ADMIN"].flatMap((role) =>
-      ["EMAIL", "PASSWORD"].map((field) => `PLS_LOCAL_${role}_${field}`)),
+    ...["LOCAL", "STAGING"].flatMap((scope) => ["OWNER", "CONCIERGE", "PROVIDER", "ADMIN"].flatMap((role) =>
+      ["EMAIL", "PASSWORD"].map((field) => `PLS_${scope}_${role}_${field}`))),
   ]);
   const preserved = Object.fromEntries(Object.entries(inherited).filter(([key]) => !owned.has(key.toUpperCase())));
   const env = { ...preserved, ...Object.fromEntries(supabaseKeys.map((key) => [key, config[key]])),
     NODE_ENV: "development", PLANETLS_DEV_MODE: mode,
+    PLANETLS_DEV_LAUNCHER: "approved-loopback", PLANETLS_DEV_TARGET: config.SUPABASE_URL,
     NEXTAUTH_URL: origin, AUTH_URL: origin, NEXT_PUBLIC_SITE_URL: origin,
     AUTH_SECRET: sessionSecret, NEXTAUTH_SECRET: sessionSecret,
-    WORKSPACE_QUICK_LOGIN_ENABLED: mode === "local" ? "true" : "false",
+    WORKSPACE_QUICK_LOGIN_ENABLED: credentials.WORKSPACE_QUICK_LOGIN_ENABLED === "true" ? "true" : "false",
     LOCAL_E2E_MODE: "false", TARGET_EMAIL: "", ADMIN_EMAIL: "", WORKSPACE_PASSWORD: "", ADMIN_PASSWORD: "",
     NEXT_DIST_DIR: mode === "local" ? ".next-dev-local" : ".next-dev-cloud",
   };
   for (const role of ["OWNER", "CONCIERGE", "PROVIDER", "ADMIN"]) {
     for (const field of ["EMAIL", "PASSWORD"]) {
-      const key = `PLS_LOCAL_${role}_${field}`;
-      env[key] = mode === "local" ? credentials[key] || "" : "";
+      for (const scope of ["LOCAL", "STAGING"]) {
+        const key = `PLS_${scope}_${role}_${field}`;
+        env[key] = scope === (mode === "local" ? "LOCAL" : "STAGING") ? credentials[key] || "" : "";
+      }
     }
   }
   return env;

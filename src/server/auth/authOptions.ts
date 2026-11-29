@@ -267,8 +267,16 @@ const providers: NextAuthConfig["providers"] = [
           email: maskEmail(String(credentials.email)),
         });
 
+        const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+        const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+        if (!url || !anonKey) return null;
+        // A new user-scoped client per attempt: never share a mutable Auth
+        // session between requests and never bypass profiles RLS with service_role.
+        const credentialsClient = createClient(url, anonKey, {
+          auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+        });
         const { data: authData, error } =
-          await supabase.auth.signInWithPassword({
+          await credentialsClient.auth.signInWithPassword({
             email: credentials.email as string,
             password: credentials.password as string,
           });
@@ -281,9 +289,9 @@ const providers: NextAuthConfig["providers"] = [
           return null;
         }
 
-        const { data: profile, error: profileError } = await supabase
+        const { data: profile, error: profileError } = await credentialsClient
           .from("profiles")
-          .select("*")
+          .select("id,email,username,first_name,last_name,phone,role,category,status,avatar_url,location,option,search_target,company_name")
           .eq("id", authData.user.id)
           .single();
 
@@ -313,8 +321,8 @@ const providers: NextAuthConfig["providers"] = [
         return {
           id: profile.id,
           email: profile.email,
-          emailVerified: profile.email_confirmed_at
-            ? new Date(profile.email_confirmed_at)
+          emailVerified: authData.user.email_confirmed_at
+            ? new Date(authData.user.email_confirmed_at)
             : null,
           username: profile.username || null,
           name: fullName,

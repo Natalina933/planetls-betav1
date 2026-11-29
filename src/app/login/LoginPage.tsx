@@ -13,7 +13,7 @@ type SocialProvider = { id: string; name: string };
 
 const workspacePresentation: Record<WorkspaceKey, { label: string; description: string; image: string }> = {
   owner: { label: "Propriétaire", description: "Logements, demandes et collaborations", image: "proprietaire" },
-  concierge: { label: "Concierge", description: "Services, missions et propriétaires", image: "concierge" },
+  concierge: { label: "Conciergerie", description: "Services, missions et propriétaires", image: "concierge" },
   provider: { label: "Artisan", description: "Interventions, demandes et activité", image: "artisan" },
   admin: { label: "Administration", description: "Pilotage de PlanetLS", image: "administrateur" },
 };
@@ -91,11 +91,12 @@ export default function LoginPage() {
       const payload = (await response.json().catch(() => ({}))) as {
         email?: string;
         password?: string;
+        error?: string;
         workspace?: WorkspaceKey;
       };
 
       if (!response.ok || payload.workspace !== workspace || !payload.email) {
-        throw new Error("Compte de travail indisponible");
+        throw new Error(payload.error || "Compte de travail indisponible");
       }
 
       setFormData({ email: payload.email, password: payload.password ?? "" });
@@ -103,13 +104,13 @@ export default function LoginPage() {
       setSelectedWorkspace(workspace);
       setQuickLoginMessage(
         payload.password
-          ? "Identifiants de test locaux prêts. Cliquez sur Se connecter."
+          ? "Identifiants de test prêts. Cliquez sur Se connecter."
           : "Adresse prête. Mot de passe de test non configuré : saisissez-le pour vous connecter.",
       );
       window.history.replaceState(null, "", `/login?workspace=${workspace}`);
-    } catch {
+    } catch (error) {
       setQuickLoginMessage(
-        "Impossible de préremplir cet espace. Saisissez les identifiants du compte souhaité.",
+        error instanceof Error ? error.message : "Impossible de préremplir cet espace.",
       );
     } finally {
       setPreparingWorkspace(null);
@@ -177,13 +178,14 @@ export default function LoginPage() {
         () => null,
       );
       const payload = (response?.ok ? await response.json().catch(() => null) : null) as
-        { workspaces?: QuickWorkspace[] } | null;
+        { workspaces?: QuickWorkspace[]; diagnostic?: string } | null;
       if (cancelled) return;
       const workspaces = Array.isArray(payload?.workspaces) ? payload.workspaces : [];
       setQuickWorkspaces(workspaces);
+      if (payload?.diagnostic) setQuickLoginMessage(payload.diagnostic);
       if (!workspace) return;
       if (workspaces.some((item) => item.key === workspace)) {
-        await prepareWorkspaceCredentials(workspace);
+        setPreparingWorkspace(null);
       } else {
         setPreparingWorkspace(null);
         setQuickLoginMessage(`Préremplissage indisponible. Saisissez les identifiants de votre compte ${workspacePresentation[workspace].label}.`);

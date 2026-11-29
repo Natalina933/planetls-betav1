@@ -61,9 +61,24 @@ export const CURRENT_PROFILE_SELECT = `
 `;
 
 export async function fetchCurrentProfile(userId: string) {
-  return db
+  const result = await db
     .from("profiles")
     .select(CURRENT_PROFILE_SELECT)
     .eq("id", userId)
     .maybeSingle();
+
+  // Legacy staging lacks this nullable column. Retry only that exact schema
+  // error, with the same server authorization, user id and safe projection.
+  // RLS/permission errors and missing profiles must never trigger a fallback.
+  if (result.error?.code !== "42703" ||
+      !/column (?:profiles\.)?service_mode does not exist/.test(result.error.message)) {
+    return result;
+  }
+  const legacy = await db
+    .from("profiles")
+    .select(CURRENT_PROFILE_SELECT.replace(/\bservice_mode,\s*/, ""))
+    .eq("id", userId)
+    .maybeSingle()
+    .overrideTypes<Record<string, unknown> | null, { merge: false }>();
+  return { ...legacy, data: legacy.data ? { ...legacy.data, service_mode: null } : null };
 }

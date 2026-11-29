@@ -22,7 +22,7 @@ export function runDev(mode, args = process.argv.slice(2)) {
   const review = mode === "cloud" ? JSON.parse(fs.readFileSync("config/dev-cloud-target.json", "utf8")) : undefined;
   const env = buildDevEnvironment({ mode, port, inherited: process.env,
     config: mode === "local" ? getLocalSupabaseEnv() : selected,
-    credentials: mode === "local" ? selected : {}, review,
+    credentials: selected, review,
     sessionSecret: randomBytes(32).toString("hex"),
   });
   const overrides = inheritedSupabaseOverrides(process.env, env);
@@ -30,6 +30,7 @@ export function runDev(mode, args = process.argv.slice(2)) {
     console.warn(`Variables Supabase héritées ignorées au profit de la configuration ${mode.toUpperCase()} validée : ${overrides.join(", ")}.`);
   }
   if (e2e) env.LOCAL_E2E_MODE = "true";
+  if (args.includes("--isolated")) env.NEXT_DIST_DIR += `-${port}`;
   console.log(`PlanetLS — mode ${mode.toUpperCase()} — serveur http://127.0.0.1:${port} — configuration cohérente.`);
   const child = spawn(process.execPath, [fileURLToPath(new URL("../node_modules/next/dist/bin/next", import.meta.url)), "dev", "--webpack", "--hostname", "127.0.0.1", "--port", port], {
     stdio: "inherit", windowsHide: true, env,

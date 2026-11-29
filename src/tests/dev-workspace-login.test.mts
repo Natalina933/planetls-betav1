@@ -35,7 +35,8 @@ function loadRoute(overrides: Record<string, string> = {}) {
   const env = {
     NODE_ENV: "development", WORKSPACE_QUICK_LOGIN_ENABLED: "true",
     NEXT_PUBLIC_SUPABASE_URL: local, SUPABASE_SERVICE_ROLE_KEY: "fixture-key",
-    TARGET_EMAIL: "workspace@example.test", ...overrides,
+    TARGET_EMAIL: "workspace@example.test", PLANETLS_DEV_MODE: "local", PLANETLS_DEV_LAUNCHER: "approved-loopback", PLANETLS_DEV_TARGET: local,
+    ...Object.fromEntries(["owner", "concierge", "provider", "admin"].flatMap(role => [[`PLS_LOCAL_${role.toUpperCase()}_EMAIL`, role === "owner" ? "workspace+owner@example.test" : `${role}@example.test`], [`PLS_LOCAL_${role.toUpperCase()}_PASSWORD`, `fixture-${role}`]])), ...overrides,
   };
   const filters: [string, string][] = [];
   const query = {
@@ -47,7 +48,7 @@ function loadRoute(overrides: Record<string, string> = {}) {
     "next/server": { NextRequest, NextResponse },
     "@/server/auth/devWorkspace": load(helperSource, env, {}),
     "@supabase/supabase-js": { createClient(url: string) {
-      assert.equal(url, local);
+      assert.equal(url, env.NEXT_PUBLIC_SUPABASE_URL);
       return { from(table: string) { assert.equal(table, "profiles"); return query; } };
     } },
   }) as Record<"GET" | "POST", (req: Request) => Promise<Response>>;
@@ -63,7 +64,7 @@ function request(method: "GET" | "POST", host = "127.0.0.1") {
 test("le sélecteur est fermé en production, en recette authentifiée et sur une cible distante", async () => {
   for (const [env, host] of [
     [{ NODE_ENV: "production" }, "127.0.0.1"],
-    [{ WORKSPACE_QUICK_LOGIN_ENABLED: "false" }, "127.0.0.1"],
+    [{ PLANETLS_DEV_LAUNCHER: "" }, "127.0.0.1"],
     [{ NEXT_PUBLIC_SUPABASE_URL: "https://example.test" }, "127.0.0.1"],
     [{}, "example.test"],
   ] as const) {
@@ -75,38 +76,38 @@ test("le sélecteur est fermé en production, en recette authentifiée et sur un
   }
 });
 
-test("la sélection locale lit un seul profil actif et renvoie uniquement son adresse et les métadonnées d’espace", async () => {
+test("la sélection explicite lit un seul profil actif configuré", async () => {
   const { handlers, filters } = loadRoute();
   const response = await handlers.POST(request("POST"));
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("cache-control"), "no-store");
-  assert.deepEqual(Object.keys(await response.json()).sort(), ["email", "href", "label", "workspace"]);
+  assert.deepEqual(Object.keys(await response.json()).sort(), ["email", "href", "label", "password", "workspace"]);
   assert.deepEqual(filters, [["role", "owner"], ["status", "active"], ["email", "workspace+owner@example.test"]]);
 });
 
 test("les quatre espaces préremplissent uniquement les mots de passe de test explicites", async () => {
   for (const workspace of ["owner", "concierge", "provider", "admin"]) {
-    const { handlers } = loadRoute({ [`PLS_LOCAL_${workspace.toUpperCase()}_PASSWORD`]: "fixture-only" });
+    const { handlers } = loadRoute({ [`PLS_LOCAL_${workspace.toUpperCase()}_PASSWORD`]: `fixture-${workspace}` });
     const response = await handlers.POST(new NextRequest("http://127.0.0.1:3100/api/auth/dev-workspace-login", {
       method: "POST", body: JSON.stringify({ workspace }),
     }));
     assert.equal(response.status, 200);
     const payload = await response.json();
-    assert.equal(payload.password, "fixture-only");
+    assert.equal(payload.password === `fixture-${workspace}`, true);
     assert.equal(payload.workspace, workspace);
     assert.equal(payload.href, `/dashboard/${workspace}`);
   }
   const { handlers } = loadRoute({ ADMIN_PASSWORD: "never-use-real-admin-password" });
-  assert.equal((await (await handlers.POST(request("POST"))).json()).password, undefined);
+  assert.equal((await (await handlers.POST(request("POST"))).json()).password, "fixture-owner");
 });
 
-test("le mot de passe commun reste explicite et une origine étrangère est refusée", async () => {
+test("aucun repli sur le mot de passe commun et refus des origines étrangères", async () => {
   const { handlers } = loadRoute({ WORKSPACE_PASSWORD: "fixture-common" });
-  assert.equal((await (await handlers.POST(request("POST"))).json()).password, "fixture-common");
+  assert.equal((await (await handlers.POST(request("POST"))).json()).password, "fixture-owner");
   const foreign = new NextRequest("http://127.0.0.1:3100/api/auth/dev-workspace-login", {
     method: "POST", headers: { origin: "https://example.test" }, body: JSON.stringify({ workspace: "owner" }),
   });
-  assert.equal((await handlers.POST(foreign)).status, 403);
+  assert.equal((await handlers.POST(foreign)).status, 404);
   const internalAlias = new NextRequest("http://localhost:3100/api/auth/dev-workspace-login", {
     method: "POST", headers: { host: "127.0.0.1:3100", origin: "http://127.0.0.1:3100" },
     body: JSON.stringify({ workspace: "owner" }),
@@ -132,7 +133,7 @@ test("NextAuth refuse les identifiants rejetés et conserve la connexion Supabas
         }) }) }) };
       },
     };
-    const config = load(authSource, { WORKSPACE_QUICK_LOGIN_ENABLED: "true" }, {
+    const config = load(authSource, { WORKSPACE_QUICK_LOGIN_ENABLED: "true", NEXT_PUBLIC_SUPABASE_URL: local, NEXT_PUBLIC_SUPABASE_ANON_KEY: "fixture-anon" }, {
       "next-auth": () => ({}),
       "next-auth/providers/credentials": (options: unknown) => options,
       "next-auth/providers/github": () => ({}),
@@ -143,5 +144,76 @@ test("NextAuth refuse les identifiants rejetés et conserve la connexion Supabas
     }).authOptions as { providers: [{ authorize: (input: unknown) => Promise<{ id: string } | null> }] };
     const result = await config.providers[0].authorize({ email: "workspace+owner@example.test", password: "fixture-only" });
     assert.equal(result?.id ?? null, outcome === "succès" ? "profile-id" : null);
+  }
+});
+
+test("NextAuth isole quatre connexions concurrentes avec la clé anon et respecte un refus RLS", async () => {
+  let anonClients = 0;
+  let denyProfile = false;
+  const config = load(authSource, { NEXT_PUBLIC_SUPABASE_URL: local, NEXT_PUBLIC_SUPABASE_ANON_KEY: "fixture-anon", SUPABASE_SERVICE_ROLE_KEY: "fixture-service" }, {
+    "next-auth": () => ({}),
+    "next-auth/providers/credentials": (options: unknown) => options,
+    "next-auth/providers/github": () => ({}), "next-auth/providers/google": () => ({}),
+    "@supabase/supabase-js": { createClient(_url: string, key: string, options?: { auth: { persistSession: boolean; autoRefreshToken: boolean } }) {
+      if (key === "fixture-anon") {
+        anonClients++;
+        assert.equal(options?.auth.persistSession, false);
+        assert.equal(options?.auth.autoRefreshToken, false);
+      }
+      let role = "";
+      return {
+        auth: { async signInWithPassword(input: { email: string }) {
+          assert.equal(key, "fixture-anon");
+          role = input.email.split("@")[0];
+          await new Promise((resolve) => setImmediate(resolve));
+          return { data: { user: { id: `id-${role}` } }, error: null };
+        } },
+        from() { return { select(columns: string) {
+          assert.equal(columns.includes("*"), false);
+          assert.equal(columns.split(",").includes("password"), false);
+          return { eq(_field: string, id: string) { return { single() {
+          assert.equal(id, `id-${role}`);
+          return denyProfile ? { data: null, error: { code: "42501" } } : {
+            data: { id, email: `${role}@example.test`, role, status: "active" }, error: null,
+          };
+        } }; } }; } }; },
+      };
+    } },
+    "@/app/utils/roles": { resolveUserRole: (role: string) => role },
+    "@/server/logging/authDebug": { logAuthDebug() {} },
+  }).authOptions as { providers: [{ authorize: (input: unknown) => Promise<{ id: string } | null> }] };
+  const roles = ["owner", "concierge", "provider", "admin"];
+  const results = await Promise.all(roles.map((role) => config.providers[0].authorize({ email: `${role}@example.test`, password: "fixture-only" })));
+  assert.deepEqual(results.map((result) => result?.id), roles.map((role) => `id-${role}`));
+  assert.equal(anonClients, 4);
+  denyProfile = true;
+  assert.equal(await config.providers[0].authorize({ email: "owner@example.test", password: "fixture-only" }), null);
+  assert.equal(anonClients, 5);
+});
+
+ test("GET sans secrets, diagnostic explicite et sélection Cloud isolée", async () => {
+ const url = "https://fixture.supabase.co";
+ for (const mode of ["local", "cloud"]) {
+ const {handlers} = loadRoute({PLANETLS_DEV_MODE: mode, NEXT_PUBLIC_SUPABASE_URL: mode === "local" ? local : url, PLANETLS_DEV_TARGET: mode === "local" ? local : url});
+ const payload = await (await handlers.GET(request("GET"))).json();
+ assert.equal(payload.workspaces.length, 4);
+ assert.equal(JSON.stringify(payload).includes("fixture-owner"), false);
+ if(mode === "cloud") { assert.match(payload.diagnostic, /PLS_STAGING_OWNER_EMAIL/); assert.equal((await handlers.POST(request("POST"))).status, 503); }
+ }
+ const {handlers} = loadRoute({PLS_LOCAL_OWNER_PASSWORD: ""});
+ assert.match((await (await handlers.POST(request("POST"))).json()).error, /PLS_LOCAL_OWNER_PASSWORD/);
+ });
+
+test("staging autorisé : quatre mots de passe distincts sans repli local", async () => {
+  const url = "https://fixture.supabase.co";
+  const credentials = Object.fromEntries(["owner", "concierge", "provider", "admin"].flatMap((role) => [
+    [`PLS_STAGING_${role.toUpperCase()}_EMAIL`, `${role}@example.test`],
+    [`PLS_STAGING_${role.toUpperCase()}_PASSWORD`, `staging-fixture-${role}`],
+  ]));
+  const { handlers } = loadRoute({ ...credentials, PLANETLS_DEV_MODE: "cloud", NEXT_PUBLIC_SUPABASE_URL: url, PLANETLS_DEV_TARGET: url });
+  for (const workspace of ["owner", "concierge", "provider", "admin"]) {
+    const response = await handlers.POST(new NextRequest("http://127.0.0.1:3100/api/auth/dev-workspace-login", { method: "POST", body: JSON.stringify({ workspace }) }));
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).password === `staging-fixture-${workspace}`, true);
   }
 });

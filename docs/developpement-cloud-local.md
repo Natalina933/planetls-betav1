@@ -1,5 +1,46 @@
 # Développer PlanetLS sur deux ordinateurs
 
+## P2-08F — Correctif propre profil appliqué — 29 novembre 2026
+
+La migration ciblée `20261129120000_profiles_authenticated_self_read.sql` est qualifiée sur une base fraîche et une base existante représentative du schéma staging, puis appliquée au seul staging après autorisation explicite. Elle ajoute seulement SELECT pour `authenticated` lorsque `id = auth.uid()`, sans exception de compte de test ni lecture privilégiée de secours. La version et son texte exact sont enregistrés dans le registre de migrations. Aucune autre migration en attente appliquée, aucun `db push` global. Les quatre connexions PlanetLS et déconnexions via le menu applicatif sont maintenant validées réellement.
+
+Le code Credentials utilise un client anon isolé par connexion et une projection sans la colonne historique `password`, toujours soumis à RLS. Le chargement du profil courant sait seulement traiter l'absence connue de la colonne nullable `service_mode` en renvoyant null ; il ne transforme pas un refus de permission en succès. Aucun changement des comptes ni des mots de passe nécessaire sur le deuxième ordinateur : transférer les huit mêmes champs privés comme décrit ci-dessous, avec cette version du code. Le MFA Administration et le durcissement historique des ACL restent à réaliser ; NO-GO bêta maintenu.
+
+Reproduire les tests locaux : `npm run test:profiles:rls:local` avec le moteur Docker Desktop Linux et l'image PostgreSQL de qualification disponible. Le harnais utilise le catalogue avant application conservé dans `.next-dev-cloud/p2-08f/catalog-before-apply.json`, reconstitue uniquement `profiles` et ses dépendances minimales sur des données synthétiques, sans secret Cloud ni réseau. Il supprime ses conteneurs à la fin. Sur un nouveau poste sans ce catalogue, reprendre les preuves de qualification non sensibles depuis un transfert privé ou requalifier explicitement le modèle ; ne pas fabriquer un résultat de test à partir du seul catalogue déjà corrigé.
+
+`scripts/p2-08f/inspect-staging.ps1` et `verify-staging.ps1` sont en lecture seule. `apply-staging.ps1` n'est pas une commande quotidienne : elle exige l'empreinte approuvée et les preuves locales, prévisualise par défaut, puis demande le commutateur explicite d'application ; une nouvelle exécution sur une version déjà enregistrée est refusée. Le catalogue et les preuves restent dans `.next-dev-cloud/p2-08f`, ignoré par Git. `scripts/p2-08f/rollback.sql` fournit un retour fermé testé, qui retire seulement la politique et bloque de nouveau la lecture sans modifier les profils ; aucune exécution distante sans nouvelle validation, et le registre doit aussi être réconcilié explicitement. Le statut de sauvegarde globale S0 reste partiel. Les scripts PowerShell doivent être lus en UTF-8 ; utiliser PowerShell 7, ou charger leur texte avec `[IO.File]::ReadAllText(..., [Text.Encoding]::UTF8)` sous Windows PowerShell 5, sans convertir les fichiers en BOM.
+
+## P2-08 — Comptes de test staging permanents et deuxième ordinateur — 29 novembre 2026
+
+Cette section remplace les anciennes interdictions de création des quatre comptes pour le seul périmètre explicitement autorisé par la propriétaire le 29 novembre : quatre comptes de test staging et leurs profils, sans modification des deux comptes existants. La cible autorisée reste `planetls-staging` (`rhvyvpuqnsgrgacbwwqf`), jamais la production. Les comptes sont identifiés par leurs noms « Test permanent PlanetLS », leur nom d'utilisateur `staging-test-<rôle>` et les métadonnées serveur `planetls_staging_test=true`, `is_test_account=true`, `environment=staging`. Aucun mot de passe n'est stocké dans `profiles`.
+
+Les quatre comptes existent désormais. Leurs quatre mots de passe sécurisés distincts sont conservés uniquement dans `.env.cloud.local`, ignoré par Git, avec activation `WORKSPACE_QUICK_LOGIN_ENABLED=true`. Le préremplissage et les quatre sessions/tableaux de bord/déconnexions ont été validés réellement après P2-08F. Chaque JWT peut lire son seul profil ; les trois autres profils de test restent invisibles. Ne pas remplacer un refus RLS futur par une lecture service_role ni modifier les politiques à l'aveugle. Le MFA Administration n'est pas implémenté dans le parcours courant et aucun facteur n'est inscrit ; aucune preuve MFA n'est revendiquée. NO-GO bêta maintenu.
+
+### Installer les mêmes comptes sur le deuxième ordinateur
+
+1. Récupérer la même version du code par le circuit Git habituel ; cette mission ne réalise aucun push. Les fichiers privés ne sont pas synchronisés par Git. Préparer séparément les quatre paramètres Supabase staging dans `.env.cloud.local` en suivant la validation de cible existante ; ne pas copier `.env` de production ni `.env.supabase-local.local`.
+2. Depuis un éditeur privé sur le premier ordinateur, enregistrer les huit valeurs de comptes de test dans un coffre de mots de passe avec synchronisation chiffrée de bout en bout déjà maîtrisé par la propriétaire. Utiliser huit champs nommés exactement comme ci-dessous, ou une note sécurisée. Ne pas les afficher avec `Get-Content`, ne pas les saisir dans une commande ou un historique de terminal, ni les transmettre par chat, email ou Git. Ne pas exporter tout le fichier avec la clé service_role pour transférer seulement ces huit valeurs.
+3. Sur le deuxième ordinateur, vérifier d'abord `git check-ignore --quiet .env.cloud.local` : le code de sortie doit être zéro. Renseigner les huit valeurs depuis le coffre dans un éditeur local, en UTF-8 sans BOM, sans doublons. Conserver des valeurs distinctes pour chaque mot de passe et les mêmes comptes que sur le premier ordinateur. Vérifier les droits Windows du fichier privé et éviter un dossier partagé publiquement ; aucune modification automatique d'ACL n'est réalisée par ces scripts.
+
+```dotenv
+WORKSPACE_QUICK_LOGIN_ENABLED=true
+PLS_STAGING_OWNER_EMAIL=
+PLS_STAGING_OWNER_PASSWORD=
+PLS_STAGING_CONCIERGE_EMAIL=
+PLS_STAGING_CONCIERGE_PASSWORD=
+PLS_STAGING_PROVIDER_EMAIL=
+PLS_STAGING_PROVIDER_PASSWORD=
+PLS_STAGING_ADMIN_EMAIL=
+PLS_STAGING_ADMIN_PASSWORD=
+```
+
+4. Arrêter l'ancien serveur PlanetLS du poste, puis lancer `npm run dev:cloud`. Vérifier les quatre boutons et changer plusieurs fois d'espace. Ne pas activer de variable `NEXT_PUBLIC_*` contenant un mot de passe. La politique staging est déjà appliquée : aucune migration ni recréation des comptes sur le deuxième poste. Utiliser « Se déconnecter » dans le menu du compte PlanetLS pour quitter chaque espace ; la page technique Auth de confirmation n'est pas le parcours retenu.
+5. Exécuter `npm run test:dev-login` (Edge installé requis pour la configuration navigateur actuelle). Les 27 tests serveur et le contrôle navigateur synthétique ne remplacent pas une connexion réelle. Exécuter séparément `node scripts/verify-staging-test-login.mjs --real-staging` contre une instance dédiée lancée avec `npm run dev:cloud -- --port 3118 --isolated`. Elle utilise les seuls comptes privés dédiés, n'imprime pas les secrets et retourne un code non nul si la session PlanetLS ou l'accès au profil reste refusé. Les preuves sans secrets sont écrites dans `.next-dev-cloud-3118/p2-08-real-validation.json`, ignoré par Git. Le deuxième poste doit encore être recetté séparément.
+
+### Reprise du provisionnement sans doublons
+
+`node scripts/setup-staging-test-accounts.mjs` prévisualise seulement. La commande avec `--apply-staging-test-accounts` est réservée au périmètre d'écriture staging explicitement autorisé ; elle ne vise jamais un autre projet. Elle réutilise les identités déterministes et les secrets privés, refuse une identité non marquée comme compte staging dédié, ne réinitialise aucun mot de passe et ne met à jour aucun profil existant. Une reprise réelle a conservé exactement six comptes/six profils. Ne pas la lancer sur le deuxième poste avant d'y avoir installé les huit valeurs : un compte existant sans mot de passe privé provoque un arrêt, pas une réinitialisation. Aucun compte supplémentaire, politique RLS, catégorie ou migration n'est créé pour masquer une incohérence. En cas d'échec partiel, conserver le fichier privé et relancer uniquement après résolution de la cause. Aucune suppression ou remise à zéro automatique n'est effectuée.
+
 ## Clôture du 28 novembre — export PostgreSQL réel réussi, S0 PARTIEL
 
 La propriétaire rapporte le succès de la sauvegarde dans **`C:\Users\Nathalie CHARBONNEL\PlanetLS-prive\database-20261128-214557-580a5ac9-060c-4156-9f84-1c3c20d22f7d`**, après correction TLS et retrait des droits CodexSandboxUsers. Le terminal confirme également la suppression de pgpass.conf et la conservation des journaux. C'est la preuve **manuelle C07** du Master Plan ; cette clôture n'a pas ouvert le dump, ses journaux ou ses fichiers de connexion. Les descriptions antérieures « export non réalisé » restent historiques et sont remplacées par cette preuve.

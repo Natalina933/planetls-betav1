@@ -168,3 +168,7 @@ This version has breaking changes — APIs, conventions, and file structure may 
 This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
 
 <!-- END:nextjs-agent-rules -->
+
+## Connexion rapide de développement
+
+La connexion rapide aux quatre espaces est une fonctionnalité obligatoire de développement PlanetLS. Toute modification susceptible de l'affecter doit préserver son fonctionnement et réussir les tests de non-régression. Elle reste strictement désactivée sur les environnements publics. Ne pas supprimer cette fonctionnalité sans accord explicite de la responsable du projet.

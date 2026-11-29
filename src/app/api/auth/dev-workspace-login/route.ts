@@ -1,10 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import {
-  buildWorkspaceEmail,
-  getTargetWorkspaceEmail,
-  isDevWorkspaceAuthEnabled,
-} from "@/server/auth/devWorkspace";
+import { isDevWorkspaceAuthEnabled } from "@/server/auth/devWorkspace";
 
 const workspaces = {
   owner: { key: "owner", label: "Propriétaire", href: "/dashboard/owner" },
@@ -14,12 +10,24 @@ const workspaces = {
 } as const;
 
 function localSupabaseUrl(req: NextRequest) {
-  if (!isDevWorkspaceAuthEnabled() || !["localhost", "127.0.0.1"].includes(req.nextUrl.hostname)) {
-    return null;
-  }
+  const host = req.headers.get("host") || req.nextUrl.host;
+  if (process.env.NODE_ENV !== "development" || process.env.VERCEL ||
+      process.env.PLANETLS_DEV_LAUNCHER !== "approved-loopback" ||
+      req.headers.has("forwarded") || req.headers.has("x-forwarded-host") && req.headers.get("x-forwarded-host") !== host ||
+      !["localhost", "127.0.0.1"].includes(req.nextUrl.hostname) ||
+      !/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(host) ||
+      req.headers.get("sec-fetch-site") === "cross-site" ||
+      (req.headers.get("origin") && req.headers.get("origin") !== `http://${host}`)) return null;
   const configured = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const localUrls = ["http://127.0.0.1:54321", "http://localhost:54321"];
-  return configured && localUrls.includes(configured.replace(/\/$/, "")) ? configured : null;
+  if (!configured || configured !== process.env.PLANETLS_DEV_TARGET) return null;
+  if (process.env.PLANETLS_DEV_MODE === "local" &&
+      ["http://127.0.0.1:54321", "http://localhost:54321"].includes(configured.replace(/\/$/, ""))) return configured;
+  if (process.env.PLANETLS_DEV_MODE === "cloud" && /^https:\/\/[a-z0-9]+\.supabase\.co$/.test(configured)) return configured;
+  return null;
+}
+
+function credentialPrefix(key: string) {
+  return `PLS_${process.env.PLANETLS_DEV_MODE === "cloud" ? "STAGING" : "LOCAL"}_${key.toUpperCase()}`;
 }
 
 function json(body: unknown, status = 200) {
@@ -28,12 +36,14 @@ function json(body: unknown, status = 200) {
 
 export async function GET(req: NextRequest) {
   if (!localSupabaseUrl(req)) return json({ error: "Introuvable" }, 404);
-  return json({ enabled: true, workspaces: Object.values(workspaces) });
+  const missing = Object.keys(workspaces).flatMap((key) => ["EMAIL", "PASSWORD"].map((field) => `${credentialPrefix(key)}_${field}`)).filter((key) => !process.env[key]);
+  return json({ enabled: isDevWorkspaceAuthEnabled(), workspaces: Object.values(workspaces), diagnostic: !isDevWorkspaceAuthEnabled() ? "Activation requise : WORKSPACE_QUICK_LOGIN_ENABLED=true dans le fichier dédié, puis redémarrez le lanceur." : missing.length ? `Variables manquantes : ${missing.join(", ")}. Configurez le fichier dédié puis redémarrez le lanceur.` : "" });
 }
 
 export async function POST(req: NextRequest) {
   const url = localSupabaseUrl(req);
   if (!url) return json({ error: "Introuvable" }, 404);
+  if (!isDevWorkspaceAuthEnabled()) return json({ error: "Activation requise : WORKSPACE_QUICK_LOGIN_ENABLED=true." }, 403);
   // Next's internal request URL can use localhost even when the browser uses
   // 127.0.0.1. Compare against the actual Host, restricted to loopback as well.
   const host = req.headers.get("host") || req.nextUrl.host;
@@ -57,10 +67,11 @@ export async function POST(req: NextRequest) {
     const supabase = createClient(url, serviceKey, {
       auth: { autoRefreshToken: false, persistSession: false },
     });
-    const targetEmail = getTargetWorkspaceEmail().toLowerCase();
-    const prefix = `PLS_LOCAL_${workspace.key.toUpperCase()}`;
+    const prefix = credentialPrefix(workspace.key);
+    const missing = ["EMAIL", "PASSWORD"].map((field) => `${prefix}_${field}`).filter((name) => !process.env[name]);
+    if (missing.length) return json({ error: `Variables manquantes : ${missing.join(", ")}.` }, 503);
     const configuredEmail = process.env[`${prefix}_EMAIL`];
-    const expectedEmail = (configuredEmail || (key === "admin" ? targetEmail : buildWorkspaceEmail(targetEmail, workspace.key))).toLowerCase();
+    const expectedEmail = configuredEmail!.toLowerCase();
     const { data, error } = await supabase.from("profiles")
       .select("email")
       .eq("role", workspace.key)
@@ -71,7 +82,7 @@ export async function POST(req: NextRequest) {
     if (error) return json({ error: "Impossible de lire le profil de recette." }, 503);
     if (!data?.email) return json({ error: "Compte de recette local introuvable." }, 404);
     // Only explicitly configured local test credentials; never reuse ADMIN_PASSWORD.
-    const password = process.env[`${prefix}_PASSWORD`] || (!configuredEmail ? process.env.WORKSPACE_PASSWORD : undefined);
+    const password = process.env[`${prefix}_PASSWORD`];
     return json({ workspace: workspace.key, email: data.email, href: workspace.href, label: workspace.label,
       ...(password ? { password } : {}),
     });
