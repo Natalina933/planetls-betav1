@@ -79,55 +79,6 @@ async function updateConciergeSubscriptionFromObject(
   });
 }
 
-async function markInvoicePaidFromWebhook(session: Record<string, unknown>) {
-  const { invoiceId, userId, sessionId, paymentStatus } = extractCheckoutSessionSyncData(session);
-
-  if (!invoiceId || !userId || !sessionId || paymentStatus !== "paid") {
-    return;
-  }
-
-  const { data: invoice } = await db
-    .from("invoices")
-    .select("id, owner_profile_id, total_amount, status")
-    .eq("id", invoiceId)
-    .maybeSingle();
-
-  if (!invoice || invoice.owner_profile_id !== userId) return;
-  if (invoice.status === "paid") return;
-
-  const nowIso = new Date().toISOString();
-  const totalAmount = Number(invoice.total_amount ?? 0);
-
-  await db
-    .from("invoices")
-    .update({
-      status: "paid",
-      paid_amount: totalAmount,
-      balance_amount: 0,
-      paid_at: nowIso,
-      updated_at: nowIso,
-    })
-    .eq("id", invoiceId);
-
-  await db.from("invoice_events").insert({
-    invoice_id: invoiceId,
-    actor_profile_id: userId,
-    event_type: "paid",
-    payload: {
-      source: "stripe_webhook",
-      session_id: sessionId,
-    },
-  });
-
-  await recordStripeEvent({
-    profileId: userId,
-    stripeObjectId: sessionId,
-    stripeEventType: "checkout.session.completed",
-    source: "webhook",
-    payload: session,
-  });
-}
-
 async function recordInvoiceFailureFromWebhook(invoiceObject: Record<string, unknown>) {
   const metadata = (invoiceObject.metadata ?? {}) as Record<string, unknown>;
   const userId = typeof metadata.user_id === "string" ? metadata.user_id : null;
@@ -167,12 +118,17 @@ export async function POST(req: NextRequest) {
     const eventType = typeof event?.type === "string" ? event.type : "";
     const session = event?.data?.object ?? {};
 
+    if (eventType.startsWith("checkout.session.") && session.mode === "payment") {
+      // Historical service payments require an approved reconciliation process.
+      // A non-2xx response leaves the event visible as undelivered in Stripe.
+      console.warn("[billing/webhook] Événement de prestation en attente de rapprochement.");
+      return NextResponse.json({ error: "Rapprochement de prestation en attente." }, { status: 503 });
+    }
+
     if (eventType === "checkout.session.completed") {
       const mode = typeof session.mode === "string" ? session.mode : null;
       if (mode === "subscription") {
         await markConciergeProFromWebhook(session);
-      } else if (mode === "payment") {
-        await markInvoicePaidFromWebhook(session);
       }
     } else if (
       eventType === "customer.subscription.updated" ||

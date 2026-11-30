@@ -90,7 +90,7 @@ test("workflow events API and writers support reservation_id", () => {
   assert.match(ownerReservationsRoute, /reservation_created/);
   assert.match(reservationDetailRoute, /recordWorkflowEvent/);
   assert.match(invoiceRoute, /reservationId: await loadMissionReservationId/);
-  assert.match(billingSyncRoute, /reservationId: await loadMissionReservationId/);
+  assert.doesNotMatch(billingSyncRoute, /recordWorkflowEvent|loadMissionReservationId/);
   assert.match(quoteStatusRoute, /reservationId: await loadMissionReservationId/);
 });
 

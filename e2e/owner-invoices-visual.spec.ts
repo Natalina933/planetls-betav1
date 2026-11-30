@@ -27,14 +27,11 @@ async function fixtures(page: Page, context: BrowserContext) {
       }));
     } else if (path.includes("/billing/invoices/")) {
       state.calls.push({ path, body: route.request().postData() ? route.request().postDataJSON() : null });
-      if (path.endsWith("/sync")) { await new Promise(resolve => setTimeout(resolve, 400)); json = { status: "paid" }; }
-      else if (state.mode === "checkout-error") return route.fulfill({ status: 500, json: { error: "Paiement indisponible" } });
-      else json = { url: "http://127.0.0.1:3109/fixture-checkout" };
+      return route.fulfill({ status: 410, json: { error: "Paiement direct" } });
     } else if (path.endsWith("/document")) return route.fulfill({ contentType: "text/html; charset=utf-8", body: "<h1>Document de facture simulé</h1>" });
     else if (["/api/housing","/api/quotes","/api/missions","/api/reviews"].includes(path)) json = [];
     await route.fulfill({ json });
   });
-  await context.route("**/fixture-checkout", route => route.fulfill({ contentType: "text/html; charset=utf-8", body: "<h1>Paiement simulé</h1>" }));
   return state;
 }
 
@@ -85,7 +82,7 @@ test("factures : tableau, filtres, pagination, CSV et cinq formats", async ({ pa
   expect(state.errors).toEqual([]);
 });
 
-test("factures : focus, document, paiement et synchronisation", async ({page,context}) => {
+test("factures : focus, document et retour historique sans effet", async ({page,context}) => {
   const state = await fixtures(page,context);
   await page.goto("/dashboard/owner/factures?invoice=invoice-0");
   const table = page.getByRole("table");
@@ -100,22 +97,19 @@ test("factures : focus, document, paiement et synchronisation", async ({page,con
   await expect(table.locator("details")).toHaveAttribute("open", "");
   await expect(table.getByRole("link",{name:"Imprimer / PDF"})).toHaveAttribute("href","/api/invoices/invoice-0/document?print=1");
   await expect(table).toContainText("Accueil voyageurs");
-  await table.getByRole("button",{name:"Régler",exact:true}).click();
-  await expect(page).toHaveURL(/fixture-checkout$/);
-  expect(state.calls[0].path).toBe("/api/billing/invoices/invoice-0/checkout");
-  await page.goto("/dashboard/owner/factures?invoice=invoice-0&payment=success&session_id=session-test");
-  await expect(page.getByText("Paiement confirmé et facture synchronisée comme réglée.",{exact:true})).toBeVisible();
+  await expect(page.getByText("Réglez votre prestation directement auprès du professionnel, selon les modalités convenues.")).toBeVisible();
   await expect(table.getByRole("button",{name:"Régler",exact:true})).toHaveCount(0);
-  expect(state.calls.some(call => call.path.endsWith("/sync") && JSON.stringify(call.body) === JSON.stringify({session_id:"session-test"}))).toBe(true);
-  await page.goto("/dashboard/owner/factures?invoice=invoice-0&payment=cancel");
-  await expect(page.getByText("Paiement annulé. Vous pouvez reprendre plus tard.",{exact:true})).toBeVisible();
-  state.mode = "checkout-error";
-  await table.getByRole("button",{name:"Régler",exact:true}).click();
-  await expect(page.getByRole("alert").filter({hasText:"Impossible de terminer"})).toBeVisible();
+  for (const payment of ["success", "cancel"]) {
+    await page.goto(`/dashboard/owner/factures?invoice=invoice-0&payment=${payment}&session_id=session-test`);
+    await expect(page.getByText("Ce retour ne confirme aucun règlement.", { exact: false })).toBeVisible();
+    await expect(table.getByText("Émise", { exact: true })).toBeVisible();
+  }
+  expect(state.calls).toEqual([]);
   expect(state.errors).toEqual([]);
 });
 
 test("factures : chargement, erreur et vide", async ({page,context}) => {
+  test.setTimeout(240_000);
   const state = await fixtures(page,context);
   for (const width of [390,768,1024,1366,1600]) {
     await page.setViewportSize({width,height:1000});

@@ -21,11 +21,9 @@ type Props = {
   onStatus: (value: string) => void;
   loading: boolean;
   error: string | null;
-  feedback: string | null;
+  historicalPaymentReturn: boolean;
   targetedInvoice: OwnerInvoiceRow | null;
   targetInvoiceId: string | null;
-  payingInvoiceId: string | null;
-  onPay: (id: string) => Promise<void>;
   onExport: (rows: OwnerInvoiceRow[]) => void;
   onRetry: () => void;
 };
@@ -73,7 +71,6 @@ export default function OwnerInvoicesOverview(props: Props) {
     const amountToPay = summary.workflow.status === "paid" ? invoice.total_amount : invoice.balance_amount ?? invoice.total_amount;
     return <div className={styles.rowActions}>
       <ButtonLink href={`/api/invoices/${invoice.id}/document`} target="_blank" rel="noreferrer" variant="secondary" size="sm">Voir la facture</ButtonLink>
-      {invoice.status !== "paid" && invoice.status !== "canceled" && <Button size="sm" onClick={() => void props.onPay(invoice.id)} disabled={props.payingInvoiceId === invoice.id}>{props.payingInvoiceId === invoice.id ? "Redirection…" : "Régler"}</Button>}
       <details><summary>Détails et documents</summary><div className={styles.invoiceDetails}>
         <strong>{summary.title}</strong><span>{summary.amountLabel} : {invoiceAmount(amountToPay,currency)}</span>
         <span>Déjà réglé : {invoiceAmount(invoice.paid_amount ?? 0,currency)}</span><span>Solde : {invoiceAmount(invoice.balance_amount,currency)}</span>
@@ -95,7 +92,8 @@ export default function OwnerInvoicesOverview(props: Props) {
       description="Consultez vos factures, retrouvez vos documents et gardez une vue claire des montants réglés et de vos prochaines échéances."
       quote="« Des séjours sereins, des logements qui performent. »"
     />
-    {props.feedback && <Alert tone="info" title="Suivi du paiement" announcement="polite">{props.feedback}</Alert>}
+    <Alert tone="info" title="Modalités de règlement">Réglez votre prestation directement auprès du professionnel, selon les modalités convenues.</Alert>
+    {props.historicalPaymentReturn && <Alert tone="info" title="Suivi du règlement" announcement="polite">Ce retour ne confirme aucun règlement. Consultez le statut de votre facture avant tout nouveau paiement.</Alert>}
     {props.error && <Alert tone="danger" title="Impossible de terminer l’opération" announcement="assertive" action={<Button variant="secondary" onClick={props.onRetry}>Réessayer</Button>}>{props.error}</Alert>}
     <MetricGroup className={styles.metrics} aria-label="Synthèse des factures">
       {[

@@ -30,69 +30,9 @@ export default function OwnerInvoicesPageClient() {
   const [invoices, setInvoices] = useState<OwnerInvoiceRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState<string | null>(null);
-  const [payingInvoiceId, setPayingInvoiceId] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const targetInvoiceId = searchParams.get("invoice");
-
-  useEffect(() => {
-    const paymentStatus = searchParams.get("payment");
-    const invoiceId = searchParams.get("invoice");
-    const sessionId = searchParams.get("session_id");
-
-    if (paymentStatus === "cancel") {
-      setFeedback("Paiement annulé. Vous pouvez reprendre plus tard.");
-      return;
-    }
-
-    if (paymentStatus !== "success" || !invoiceId || !sessionId) return;
-
-    let cancelled = false;
-
-    async function syncPaidInvoice() {
-      try {
-        const response = await fetch(`/api/billing/invoices/${invoiceId}/sync`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ session_id: sessionId }),
-        });
-        const payload = await response.json();
-        if (!response.ok) {
-          throw new Error(ownerApiError("Impossible de synchroniser la facture payée.", payload?.error));
-        }
-
-        if (!cancelled) {
-          setFeedback("Paiement confirmé et facture synchronisée comme réglée.");
-          setError(null);
-          setInvoices((prev) =>
-            prev.map((invoice) =>
-              invoice.id === invoiceId
-                ? {
-                    ...invoice,
-                    status: "paid",
-                    balance_amount: 0,
-                    paid_amount: invoice.total_amount,
-                  }
-                : invoice,
-            ),
-          );
-        }
-      } catch (err) {
-        if (!cancelled) {
-          setError(
-            err instanceof Error ? err.message : ownerApiError("Impossible de synchroniser la facture payée."),
-          );
-        }
-      }
-    }
-
-    void syncPaidInvoice();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [searchParams]);
 
   useEffect(() => {
     async function loadInvoices() {
@@ -137,34 +77,6 @@ export default function OwnerInvoicesPageClient() {
     [invoices, targetInvoiceId],
   );
 
-  async function handlePayInvoice(invoiceId: string) {
-    try {
-      setPayingInvoiceId(invoiceId);
-      setError(null);
-      setFeedback(null);
-
-      const response = await fetch(`/api/billing/invoices/${invoiceId}/checkout`, {
-        method: "POST",
-      });
-      const payload = await response.json();
-
-      if (!response.ok) {
-        throw new Error(ownerApiError("Impossible de lancer le paiement.", payload?.error));
-      }
-
-      if (payload?.url) {
-        window.location.href = payload.url;
-        return;
-      }
-
-      throw new Error("URL Stripe manquante.");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : ownerApiError("Impossible de lancer le paiement."));
-    } finally {
-      setPayingInvoiceId(null);
-    }
-  }
-
   function exportInvoicesCsv(exportRows: OwnerInvoiceRow[] = filteredInvoices) {
     const rows = [
       ["Numero", "Statut", "Total", "Solde", "Echeance", "Cree le"],
@@ -193,7 +105,7 @@ export default function OwnerInvoicesPageClient() {
 
   return <OwnerInvoicesOverview invoices={invoices} filteredInvoices={filteredInvoices}
     searchTerm={searchTerm} onSearch={setSearchTerm} statusFilter={statusFilter} onStatus={setStatusFilter}
-    loading={loading} error={error} feedback={feedback} targetedInvoice={targetedInvoice}
-    targetInvoiceId={targetInvoiceId} payingInvoiceId={payingInvoiceId}
-    onPay={handlePayInvoice} onExport={exportInvoicesCsv} onRetry={() => window.location.reload()} />;
+    loading={loading} error={error} historicalPaymentReturn={["success", "cancel"].includes(searchParams.get("payment") ?? "")} targetedInvoice={targetedInvoice}
+    targetInvoiceId={targetInvoiceId}
+    onExport={exportInvoicesCsv} onRetry={() => window.location.reload()} />;
 }
