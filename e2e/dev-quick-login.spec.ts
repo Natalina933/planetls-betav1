@@ -14,6 +14,8 @@ test("les quatre espaces remplacent les deux champs après chaque clic explicite
   });
   await page.goto("/login?workspace=owner");
   await expect(page.getByRole("button", { name: /^Administration/ })).toBeVisible();
+  await expect(page.locator("#email")).toHaveValue("");
+  await expect(page.locator("#password")).toHaveValue("");
   expect(selections).toBe(0);
   for (const [role, label] of [["owner", "Propriétaire"], ["concierge", "Conciergerie"], ["provider", "Artisan"], ["admin", "Administration"], ["owner", "Propriétaire"]]) {
     await page.getByRole("button", { name: new RegExp(`^${label}`) }).click();

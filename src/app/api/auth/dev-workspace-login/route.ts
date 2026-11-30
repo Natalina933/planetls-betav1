@@ -10,14 +10,23 @@ const workspaces = {
 } as const;
 
 function localSupabaseUrl(req: NextRequest) {
-  const host = req.headers.get("host") || req.nextUrl.host;
+  // Both launchers set AUTH_URL from the actual loopback listening port.
+  const port = /^http:\/\/127\.0\.0\.1:(\d+)$/.exec(process.env.AUTH_URL ?? "")?.[1];
+  const headers = req.headers;
+  const host = headers.get("host") ?? req.nextUrl.host;
+  const loopbackHosts = [`localhost:${port}`, `127.0.0.1:${port}`];
+  const forwardedFor = headers.get("x-forwarded-for");
   if (process.env.NODE_ENV !== "development" || process.env.VERCEL ||
       process.env.PLANETLS_DEV_LAUNCHER !== "approved-loopback" ||
-      req.headers.has("forwarded") || req.headers.has("x-forwarded-host") && req.headers.get("x-forwarded-host") !== host ||
-      !["localhost", "127.0.0.1"].includes(req.nextUrl.hostname) ||
-      !/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(host) ||
-      req.headers.get("sec-fetch-site") === "cross-site" ||
-      (req.headers.get("origin") && req.headers.get("origin") !== `http://${host}`)) return null;
+      !port || !loopbackHosts.includes(host) || !loopbackHosts.includes(req.nextUrl.host) ||
+      req.nextUrl.protocol !== "http:" ||
+      headers.has("forwarded") || headers.has("x-real-ip") ||
+      (headers.get("x-forwarded-host") ?? host) !== host ||
+      (headers.get("x-forwarded-port") ?? port) !== port ||
+      (headers.get("x-forwarded-proto") ?? "http") !== "http" ||
+      (forwardedFor !== null && !["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(forwardedFor)) ||
+      headers.get("sec-fetch-site") === "cross-site" ||
+      (headers.get("origin") ?? `http://${host}`) !== `http://${host}`) return null;
   const configured = process.env.NEXT_PUBLIC_SUPABASE_URL;
   if (!configured || configured !== process.env.PLANETLS_DEV_TARGET) return null;
   if (process.env.PLANETLS_DEV_MODE === "local" &&
@@ -44,16 +53,6 @@ export async function POST(req: NextRequest) {
   const url = localSupabaseUrl(req);
   if (!url) return json({ error: "Introuvable" }, 404);
   if (!isDevWorkspaceAuthEnabled()) return json({ error: "Activation requise : WORKSPACE_QUICK_LOGIN_ENABLED=true." }, 403);
-  // Next's internal request URL can use localhost even when the browser uses
-  // 127.0.0.1. Compare against the actual Host, restricted to loopback as well.
-  const host = req.headers.get("host") || req.nextUrl.host;
-  const browserOrigin = `http://${host}`;
-  if (!/^((127\.0\.0\.1)|(localhost))(:\d+)?$/.test(host) ||
-      req.headers.get("sec-fetch-site") === "cross-site" ||
-      (req.headers.get("origin") && req.headers.get("origin") !== browserOrigin)) {
-    return json({ error: "Origine refusée." }, 403);
-  }
-
   const body = await req.json().catch(() => null);
   const key = body?.workspace;
   if (typeof key !== "string" || !Object.hasOwn(workspaces, key)) {

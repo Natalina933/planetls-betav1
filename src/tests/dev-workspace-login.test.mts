@@ -19,10 +19,10 @@ const routeSource = compile("../app/api/auth/dev-workspace-login/route.ts");
 const helperSource = compile("../server/auth/devWorkspace.ts");
 const authSource = compile("../server/auth/authOptions.ts");
 
-function load(source: string, env: Record<string, string>, dependencies: Record<string, unknown>) {
+function load(source: string, env: Record<string, string>, dependencies: Record<string, unknown>, logger: object = { error() {} }) {
   const exports: Record<string, unknown> = {};
   runInNewContext(source, {
-    exports, process: { env }, console: { error() {} },
+    exports, process: { env }, console: logger,
     require(name: string) {
       assert.ok(Object.hasOwn(dependencies, name), name);
       return dependencies[name];
@@ -31,28 +31,35 @@ function load(source: string, env: Record<string, string>, dependencies: Record<
   return exports;
 }
 
-function loadRoute(overrides: Record<string, string> = {}) {
+function loadRoute(overrides: Record<string, string> = {}, lookupFails = false) {
   const env = {
-    NODE_ENV: "development", WORKSPACE_QUICK_LOGIN_ENABLED: "true",
+    NODE_ENV: "development", WORKSPACE_QUICK_LOGIN_ENABLED: "true", AUTH_URL: "http://127.0.0.1:3100",
     NEXT_PUBLIC_SUPABASE_URL: local, SUPABASE_SERVICE_ROLE_KEY: "fixture-key",
     TARGET_EMAIL: "workspace@example.test", PLANETLS_DEV_MODE: "local", PLANETLS_DEV_LAUNCHER: "approved-loopback", PLANETLS_DEV_TARGET: local,
     ...Object.fromEntries(["owner", "concierge", "provider", "admin"].flatMap(role => [[`PLS_LOCAL_${role.toUpperCase()}_EMAIL`, role === "owner" ? "workspace+owner@example.test" : `${role}@example.test`], [`PLS_LOCAL_${role.toUpperCase()}_PASSWORD`, `fixture-${role}`]])), ...overrides,
   };
   const filters: [string, string][] = [];
+  const clientCalls: string[] = [];
+  const logs: unknown[][] = [];
+  const log = (...args: unknown[]) => logs.push(args);
   const query = {
     select(field: string) { assert.equal(field, "email"); return this; },
     eq(field: string, value: string) { filters.push([field, value]); return this; },
-    maybeSingle() { return { data: { email: "workspace+owner@example.test" }, error: null }; },
+    maybeSingle() {
+      if (lookupFails) throw new Error("fixture-private-detail");
+      return { data: { email: "workspace+owner@example.test" }, error: null };
+    },
   };
   const handlers = load(routeSource, env, {
     "next/server": { NextRequest, NextResponse },
     "@/server/auth/devWorkspace": load(helperSource, env, {}),
     "@supabase/supabase-js": { createClient(url: string) {
+      clientCalls.push(url);
       assert.equal(url, env.NEXT_PUBLIC_SUPABASE_URL);
       return { from(table: string) { assert.equal(table, "profiles"); return query; } };
     } },
-  }) as Record<"GET" | "POST", (req: Request) => Promise<Response>>;
-  return { handlers, filters };
+  }, { log, info: log, warn: log, error: log, debug: log }) as Record<"GET" | "POST", (req: Request) => Promise<Response>>;
+  return { handlers, filters, clientCalls, logs };
 }
 
 function request(method: "GET" | "POST", host = "127.0.0.1") {
@@ -64,16 +71,64 @@ function request(method: "GET" | "POST", host = "127.0.0.1") {
 test("le sélecteur est fermé en production, en recette authentifiée et sur une cible distante", async () => {
   for (const [env, host] of [
     [{ NODE_ENV: "production" }, "127.0.0.1"],
+    [{ NODE_ENV: "test" }, "127.0.0.1"],
+    [{ VERCEL: "1" }, "127.0.0.1"],
     [{ PLANETLS_DEV_LAUNCHER: "" }, "127.0.0.1"],
     [{ NEXT_PUBLIC_SUPABASE_URL: "https://example.test" }, "127.0.0.1"],
     [{}, "example.test"],
   ] as const) {
-    const { handlers, filters } = loadRoute(env);
+    const { handlers, clientCalls } = loadRoute(env);
     for (const method of ["GET", "POST"] as const) {
       assert.equal((await handlers[method](request(method, host))).status, 404);
     }
-    assert.deepEqual(filters, []);
+    assert.deepEqual(clientCalls, []);
   }
+});
+
+test("le GET ne divulgue aucune valeur de connexion et ne crée pas de client Supabase", async () => {
+  const { handlers, clientCalls, logs } = loadRoute();
+  const response = await handlers.GET(request("GET"));
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  const payload = await response.json();
+  assert.equal(payload.enabled, true);
+  assert.equal(payload.workspaces.length, 4);
+  assert.ok(payload.workspaces.every((workspace: object) => Object.keys(workspace).sort().join(",") === "href,key,label"));
+  assert.doesNotMatch(JSON.stringify(payload), /@example\.test|fixture-/);
+  assert.deepEqual(clientCalls, []);
+  assert.deepEqual(logs, []);
+});
+
+test("les incohérences de transport sont refusées avant la création du client", async () => {
+  const { handlers, clientCalls } = loadRoute();
+  const cases = [
+    { host: "127.0.0.1:3101" },
+    { origin: "https://example.test" },
+    { "sec-fetch-site": "cross-site" },
+    { forwarded: "proto=http" },
+    { "x-forwarded-host": "localhost:3100" },
+    { "x-forwarded-port": "3101" },
+    { "x-forwarded-proto": "https" },
+    { "x-forwarded-for": "192.0.2.1" },
+    { "x-real-ip": "192.0.2.1" },
+  ];
+  for (const headers of cases) {
+    for (const method of ["GET", "POST"] as const) {
+      const req = request(method);
+      req.headers.set("host", "127.0.0.1:3100");
+      for (const [key, value] of Object.entries(headers)) req.headers.set(key, value);
+      assert.equal((await handlers[method](req)).status, 404, `${method} ${Object.keys(headers).join(",")}`);
+    }
+  }
+  assert.deepEqual(clientCalls, []);
+});
+
+test("les échecs de lecture ne divulguent pas les détails dans la réponse ni les journaux", async () => {
+  const { handlers, logs } = loadRoute({}, true);
+  const response = await handlers.POST(request("POST"));
+  assert.equal(response.status, 503);
+  assert.doesNotMatch(await response.text(), /fixture-private-detail/);
+  assert.deepEqual(logs, []);
 });
 
 test("la sélection explicite lit un seul profil actif configuré", async () => {
@@ -109,7 +164,11 @@ test("aucun repli sur le mot de passe commun et refus des origines étrangères"
   });
   assert.equal((await handlers.POST(foreign)).status, 404);
   const internalAlias = new NextRequest("http://localhost:3100/api/auth/dev-workspace-login", {
-    method: "POST", headers: { host: "127.0.0.1:3100", origin: "http://127.0.0.1:3100" },
+    method: "POST", headers: {
+      host: "127.0.0.1:3100", origin: "http://127.0.0.1:3100", "sec-fetch-site": "same-origin",
+      "x-forwarded-host": "127.0.0.1:3100", "x-forwarded-port": "3100",
+      "x-forwarded-proto": "http", "x-forwarded-for": "127.0.0.1",
+    },
     body: JSON.stringify({ workspace: "owner" }),
   });
   assert.equal((await handlers.POST(internalAlias)).status, 200);
