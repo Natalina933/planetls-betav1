@@ -126,7 +126,7 @@ function fixture(options: Options = {}) {
   function execute(file: string): Row {
     if (modules.has(file)) return modules.get(file)!;
     if (file === "server/auth/authOptions.ts") return { auth: async () => null };
-    if (file === "server/auth/apiAuth.ts") return { ACTIVE_PROFILE_COOKIE: "planetls_active_profile_id", getApiAuthContext: async () => ({ userId: options.selected ?? actor, sessionUserId: actor, role }) };
+    if (file === "server/auth/apiAuth.ts") return { ACTIVE_PROFILE_COOKIE: "planetls_active_profile_id", resolveActiveProfile: async () => ({ userId: options.selected ?? actor, sessionUserId: actor }) };
     if (file === "server/db/dbServer.ts") return { db, isSupabaseServerConfigured: true };
     let code = compiled.get(file);
     if (!code) {

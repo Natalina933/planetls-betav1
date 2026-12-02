@@ -8,7 +8,8 @@ const MapPopup = dynamic(() => import("../MapPopup/MapPopup"), { ssr: false });
 
 function shouldHideChrome(pathname: string | null) {
   if (!pathname) return false;
-  return pathname.startsWith("/dashboard") || pathname.startsWith("/login") || pathname.startsWith("/design-system");
+  return pathname.startsWith("/dashboard") || pathname.startsWith("/login") ||
+    pathname === "/administration-mfa" || pathname.startsWith("/design-system");
 }
 
 export default function AppChrome() {

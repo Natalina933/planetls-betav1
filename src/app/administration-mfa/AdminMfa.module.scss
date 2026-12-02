@@ -1,0 +1,36 @@
+.main {
+  display: grid;
+  justify-items: center;
+  padding: clamp(1rem, 5vw, 4rem);
+}
+
+.card,
+.form,
+.setup {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.card {
+  width: min(100%, 34rem);
+  padding: clamp(1rem, 4vw, 2rem);
+  background: var(--ds-color-surface, Canvas);
+  color: var(--ds-color-text-primary, CanvasText);
+  border: 1px solid var(--ds-color-border, currentColor);
+  border-radius: 1rem;
+}
+
+.setup code {
+  overflow-wrap: anywhere;
+}
+
+.form select {
+  display: block;
+  max-width: 100%;
+}
+
+.card :focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}

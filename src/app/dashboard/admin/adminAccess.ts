@@ -11,6 +11,7 @@ export const requireAdminAccess = cache(async function requireAdminAccess() {
   await connection();
   const checked = await resolveAdminSessionAccess();
   if (!checked.ok) {
+    if ("mfaRequired" in checked && checked.mfaRequired) redirect("/administration-mfa");
     if (checked.status === 401) redirect("/login");
     if (checked.status === 403) redirect("/unauthorized");
     throw new Error("Vérification des droits administratifs indisponible.");

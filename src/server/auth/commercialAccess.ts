@@ -3,7 +3,7 @@ import "server-only";
 import { NextRequest, NextResponse } from "next/server";
 import { getToken } from "next-auth/jwt";
 import { auth } from "./authOptions";
-import { ACTIVE_PROFILE_COOKIE, getApiAuthContext } from "./apiAuth";
+import { ACTIVE_PROFILE_COOKIE, resolveActiveProfile } from "./apiAuth";
 import { resolvePrincipalRights } from "./principalRights";
 
 export type CommercialAuthContext = { userId: string; role: string; isAdmin: boolean };
@@ -23,7 +23,7 @@ function denied(status: 401 | 403 | 503) {
 export async function resolveCommercialPrincipalAccess(req: NextRequest): Promise<(CommercialAuthContext & { principalProfileId: string }) | NextResponse> {
   try {
     const secret = process.env.NEXTAUTH_SECRET ?? process.env.AUTH_SECRET;
-    let identity: { id?: unknown; role?: unknown } | null = null;
+    let identity: { id?: unknown; role?: unknown; email?: unknown } | null = null;
     for (const cookieName of SESSION_COOKIE_NAMES) {
       const token = await getToken({ req, secret, cookieName, secureCookie: cookieName.startsWith("__Secure-") });
       if (token) { identity = token; break; }
@@ -35,9 +35,20 @@ export async function resolveCommercialPrincipalAccess(req: NextRequest): Promis
     const principal = rights.context;
     // A revoked administrative claim cannot silently become an ordinary request.
     if (isAdminRole(identity?.role) && !isAdminRole(principal.role)) return denied(403);
+    if (process.env.PLANETLS_ADMIN_MFA && isAdminRole(principal.role)) {
+      const { requireAdminApiAccess } = await import("./adminAccess");
+      const admin = await requireAdminApiAccess(req);
+      if (!admin.ok) return admin.response;
+      if (admin.auth.userId !== principal.principalProfileId) return denied(403);
+    }
 
     // Retain the existing server-verified account/profile linkage, not its roles.
-    const selected = await getApiAuthContext(req);
+    const selected = await resolveActiveProfile(req, {
+      userId: principal.principalProfileId,
+      sessionUserId: principal.principalProfileId,
+      email: typeof identity?.email === "string" ? identity.email : undefined,
+      role: principal.role,
+    });
     if (!selected.userId || !selected.sessionUserId) return denied(401);
     if (selected.sessionUserId.toLowerCase() !== principal.principalProfileId) return denied(403);
     const requestedProfile = req.cookies.get(ACTIVE_PROFILE_COOKIE)?.value;
@@ -51,7 +62,7 @@ export async function resolveCommercialPrincipalAccess(req: NextRequest): Promis
     // Selection never grants admin: both the principal and selected profile
     // must currently qualify. Keep the principal's actual administrative level.
     if (isAdminRole(profileRights.context.role)) {
-      if (!isAdminRole(principal.role)) return denied(403);
+      if (!isAdminRole(principal.role) || process.env.PLANETLS_ADMIN_MFA) return denied(403);
       return { userId: profileRights.context.principalProfileId, role: principal.role, isAdmin: true, principalProfileId: principal.principalProfileId };
     }
     return { userId: profileRights.context.principalProfileId, role: profileRights.context.role, isAdmin: false, principalProfileId: principal.principalProfileId };

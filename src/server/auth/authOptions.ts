@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import NextAuth, { type NextAuthConfig } from "next-auth";
 import CredentialsProvider from "next-auth/providers/credentials";
 import GitHubProvider from "next-auth/providers/github";
@@ -365,6 +366,9 @@ if (githubClientId && githubClientSecret) {
   );
 }
 
+const signOutAttempt = new AsyncLocalStorage<{ failed: boolean }>();
+const signOutRetryPath = "/api/auth/signout?mfa=indisponible";
+
 export const authOptions: NextAuthConfig = {
   basePath: "/api/auth",
   session: {
@@ -403,6 +407,10 @@ export const authOptions: NextAuthConfig = {
       return Boolean(oauthUser);
     },
     async jwt({ token, user, account }) {
+      if (user && account) {
+        token.planetlsSessionId = crypto.randomUUID();
+        token.planetlsSessionExpiresAt = Math.floor(Date.now() / 1000) + sessionMaxAgeSeconds;
+      }
       if (account && account.provider !== "credentials") {
         const oauthUser = await ensureOAuthProfile({
           email: user?.email ?? token.email,
@@ -450,6 +458,25 @@ export const authOptions: NextAuthConfig = {
       return session;
     },
   },
+  events: {
+    async signOut(message) {
+      if (!process.env.PLANETLS_ADMIN_MFA || !("token" in message)) return;
+      const token = message.token;
+      if (!token || typeof token.id !== "string" || typeof token.planetlsSessionId !== "string") return;
+      try {
+        const { getAdminMfaRuntime } = await import("./adminMfaRuntime");
+        const result = await getAdminMfaRuntime().authorizer.revoke({
+          principalId: token.id, appSessionId: token.planetlsSessionId,
+        });
+        if (result.ok) return;
+      } catch {
+        // Keep private provider errors out of the Auth.js response and logs.
+      }
+      const attempt = signOutAttempt.getStore();
+      if (attempt) attempt.failed = true;
+      throw new Error("Révocation MFA indisponible.");
+    },
+  },
   pages: {
     signIn: "/login",
   },
@@ -457,4 +484,40 @@ export const authOptions: NextAuthConfig = {
   trustHost: true,
 };
 
-export const { handlers, auth } = NextAuth(authOptions);
+const { handlers: authHandlers, auth } = NextAuth(authOptions);
+export { auth };
+
+function signOutUnavailable() {
+  return new Response(
+    '<!doctype html><html lang="fr"><meta charset="utf-8"><title>Déconnexion indisponible</title>' +
+    '<main><h1>Déconnexion indisponible</h1><p>La fermeture de la session n’a pas pu être confirmée.</p>' +
+    '<p><a href="/api/auth/signout">Réessayer la déconnexion</a></p></main></html>',
+    { status: 503, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } },
+  );
+}
+
+export const handlers: typeof authHandlers = {
+  GET(request) {
+    if (process.env.PLANETLS_ADMIN_MFA &&
+        request.nextUrl.pathname === "/api/auth/signout" &&
+        request.nextUrl.searchParams.get("mfa") === "indisponible") {
+      return Promise.resolve(signOutUnavailable());
+    }
+    return authHandlers.GET(request);
+  },
+  POST(request) {
+    if (!process.env.PLANETLS_ADMIN_MFA) return authHandlers.POST(request);
+    const attempt = { failed: false };
+    return signOutAttempt.run(attempt, async () => {
+      // Auth.js validates CSRF before running the event, then clears cookies even if it throws.
+      const response = await authHandlers.POST(request);
+      if (!attempt.failed) return response;
+      if (request.headers.has("X-Auth-Return-Redirect")) {
+        return Response.json({ url: signOutRetryPath, error: "MFA_SIGNOUT_UNAVAILABLE" }, {
+          status: 503, headers: { "Cache-Control": "no-store" },
+        });
+      }
+      return signOutUnavailable();
+    });
+  },
+};

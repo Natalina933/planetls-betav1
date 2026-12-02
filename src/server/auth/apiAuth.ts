@@ -24,9 +24,28 @@ export interface ApiAuthContext {
   isAdmin: boolean;
   sessionUserId?: string;
   activeProfileId?: string;
+  adminMfaStatus?: 401 | 403 | 503;
 }
 
-async function resolveActiveProfile(req: NextRequest, context: Omit<ApiAuthContext, "isAdmin">) {
+async function finalizeApiContext(req: NextRequest, context: Omit<ApiAuthContext, "isAdmin">): Promise<ApiAuthContext> {
+  const isAdmin = context.role === "admin" || context.role === "super_admin";
+  if (isAdmin) {
+    // A linked profile cannot supply administrative authority for the session.
+    if (!context.sessionUserId || context.userId !== context.sessionUserId) {
+      return { role: "", isAdmin: false, adminMfaStatus: 403 };
+    }
+    const { requireAdminApiAccess } = await import("./adminAccess");
+    const checked = await requireAdminApiAccess(req);
+    if (!checked.ok || checked.auth.userId !== context.sessionUserId) {
+      return { role: "", isAdmin: false, adminMfaStatus: checked.ok ? 403 : checked.status };
+    }
+    return { ...context, role: checked.auth.role, isAdmin: true };
+  }
+  return { ...context, isAdmin };
+}
+
+/** Resolves workspace linkage only. Callers must authorize the resulting identity and role. */
+export async function resolveActiveProfile(req: NextRequest, context: Omit<ApiAuthContext, "isAdmin">) {
   const requestedProfileId = req.cookies.get(ACTIVE_PROFILE_COOKIE)?.value;
   if (!requestedProfileId || !context.email) return context;
   if (requestedProfileId === context.userId) return { ...context, activeProfileId: requestedProfileId };
@@ -90,9 +109,7 @@ export async function getApiAuthContext(req: NextRequest): Promise<ApiAuthContex
       role,
       sessionUserId: userId,
     });
-    const isAdmin = resolved.role === "admin" || resolved.role === "super_admin";
-
-    return { ...resolved, isAdmin };
+    return finalizeApiContext(req, resolved);
   }
 
   try {
@@ -107,12 +124,7 @@ export async function getApiAuthContext(req: NextRequest): Promise<ApiAuthContex
         role,
         sessionUserId: sessionUser.id,
       });
-      const isAdmin = resolved.role === "admin" || resolved.role === "super_admin";
-
-      return {
-        ...resolved,
-        isAdmin,
-      };
+      return finalizeApiContext(req, resolved);
     }
   } catch (error) {
     console.error("[getApiAuthContext] auth() error:", error);

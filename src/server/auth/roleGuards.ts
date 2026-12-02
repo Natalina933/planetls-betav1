@@ -12,7 +12,7 @@ type RoleGuardResult =
     };
 
 export async function requireApiRole(req: NextRequest, allowedRoles: ReadonlySet<string>): Promise<RoleGuardResult> {
-  // Only exclusively administrative permissions change in SEC-AUTH-01B2A.
+  // Administrative-only routes always use the authenticated principal directly.
   if (allowedRoles.size > 0 && [...allowedRoles].every((role) => role === "admin" || role === "super_admin")) {
     const { requireAdminApiAccess } = await import("./adminAccess");
     const guard = await requireAdminApiAccess(req);
@@ -24,6 +24,12 @@ export async function requireApiRole(req: NextRequest, allowedRoles: ReadonlySet
   }
 
   const auth = await getApiAuthContext(req);
+  if (auth.adminMfaStatus) {
+    return { ok: false, response: NextResponse.json(
+      { error: "Autorisation administrative indisponible." },
+      { status: auth.adminMfaStatus, headers: { "Cache-Control": "no-store" } },
+    ) };
+  }
 
   if (!auth.userId) {
     return {

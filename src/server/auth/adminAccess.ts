@@ -5,7 +5,7 @@ import { getToken } from "next-auth/jwt";
 import { auth } from "./authOptions";
 import { resolvePrincipalRights } from "./principalRights";
 
-type AdminFailure = { ok: false; status: 401 | 403 | 503 };
+type AdminFailure = { ok: false; status: 401 | 403 | 503; mfaRequired?: true };
 type AdminContext = {
   userId: string;
   sessionUserId: string;
@@ -20,6 +20,40 @@ const SESSION_COOKIE_NAMES = [
   "__Secure-next-auth.session-token",
   "next-auth.session-token",
 ];
+
+export async function readAdminAppToken(req: Pick<NextRequest, "headers">) {
+  const secret = process.env.NEXTAUTH_SECRET ?? process.env.AUTH_SECRET;
+  for (const cookieName of SESSION_COOKIE_NAMES) {
+    const token = await getToken({ req, secret, cookieName, secureCookie: cookieName.startsWith("__Secure-") });
+    if (token) return token;
+  }
+  return null;
+}
+
+export function readAdminMfaIdentity(token: Awaited<ReturnType<typeof readAdminAppToken>>, principalId: string) {
+  const now = Math.floor(Date.now() / 1000);
+  if (!token || token.id !== principalId || typeof token.planetlsSessionId !== "string" ||
+      typeof token.planetlsSessionExpiresAt !== "number" || !Number.isSafeInteger(token.planetlsSessionExpiresAt) ||
+      token.planetlsSessionExpiresAt <= now) return null;
+  return { principalId, appSessionId: token.planetlsSessionId };
+}
+
+async function checkMfa(token: Awaited<ReturnType<typeof readAdminAppToken>>, principalId: string): Promise<
+  { ok: true } | AdminFailure
+> {
+  if (!process.env.PLANETLS_ADMIN_MFA) return { ok: true };
+  const { getAdminMfaRuntime } = await import("./adminMfaRuntime");
+  const { authorizer } = getAdminMfaRuntime();
+  const identity = readAdminMfaIdentity(token, principalId);
+  if (!identity) {
+    return { ok: false, status: 403, mfaRequired: true };
+  }
+  const result = await authorizer.check(identity);
+  if (result.ok && !readAdminMfaIdentity(token, principalId)) {
+    return { ok: false, status: 403, mfaRequired: true };
+  }
+  return !result.ok && result.status === 403 ? { ...result, mfaRequired: true } : result;
+}
 
 async function checkAdminPrincipal(principalProfileId: string | undefined): Promise<
   { ok: true; auth: AdminContext } | AdminFailure
@@ -43,6 +77,12 @@ export async function resolveAdminSessionAccess() {
     const checked = await checkAdminPrincipal(session?.user?.id);
     if (!checked.ok) return checked;
     if (!session?.user) return { ok: false, status: 401 } as const;
+    if (process.env.PLANETLS_ADMIN_MFA) {
+      const { headers } = await import("next/headers");
+      const token = await readAdminAppToken({ headers: await headers() });
+      const mfa = await checkMfa(token, checked.auth.userId);
+      if (!mfa.ok) return mfa;
+    }
     return {
       ...checked,
       session: {
@@ -55,24 +95,27 @@ export async function resolveAdminSessionAccess() {
   }
 }
 
-function denied(status: AdminFailure["status"]) {
+function denied(status: AdminFailure["status"], mfaRequired?: true) {
   const error = status === 401 ? "Non authentifié" : status === 403 ? "Accès refusé" : "Vérification des droits indisponible.";
-  return { ok: false as const, response: NextResponse.json({ error }, { status, headers: { "Cache-Control": "no-store" } }) };
+  return { ok: false as const, status, response: NextResponse.json(
+    mfaRequired ? { error: "Vérification multifacteur requise.", code: "MFA_REQUIRED" } : { error },
+    { status, headers: { "Cache-Control": "no-store" } },
+  ) };
 }
 
 /** No JWT role, sub, request parameter, or selected profile grants admin rights. */
 export async function requireAdminApiAccess(req: NextRequest) {
   try {
-    const secret = process.env.NEXTAUTH_SECRET ?? process.env.AUTH_SECRET;
-    for (const cookieName of SESSION_COOKIE_NAMES) {
-      const token = await getToken({ req, secret, cookieName, secureCookie: cookieName.startsWith("__Secure-") });
-      if (!token) continue;
+    const token = await readAdminAppToken(req);
+    if (token) {
       // token.id is set by applyCustomUserToToken after PlanetLS authentication.
       const checked = await checkAdminPrincipal(typeof token.id === "string" ? token.id : undefined);
-      return checked.ok ? { ok: true as const, auth: checked.auth } : denied(checked.status);
+      if (!checked.ok) return denied(checked.status);
+      const mfa = await checkMfa(token, checked.auth.userId);
+      return mfa.ok ? { ok: true as const, auth: checked.auth } : denied(mfa.status, mfa.mfaRequired);
     }
     const checked = await resolveAdminSessionAccess();
-    return checked.ok ? { ok: true as const, auth: checked.auth } : denied(checked.status);
+    return checked.ok ? { ok: true as const, auth: checked.auth } : denied(checked.status, "mfaRequired" in checked ? checked.mfaRequired : undefined);
   } catch {
     // Never return or log raw authentication/transport errors.
     return denied(503);

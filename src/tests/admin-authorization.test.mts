@@ -26,11 +26,16 @@ type Options = {
   targetRole?: string;
   businessError?: boolean;
   connectionError?: Error;
+  mfa?: "required" | "valid" | "unavailable";
+  realMixedContext?: boolean;
+  linkedProfile?: Record<string, unknown>;
+  limited?: boolean;
+  mfaProvider?: Record<string, unknown>;
 };
 
 function fixture(options: Options = {}) {
   let profile = Object.hasOwn(options, "profile") ? options.profile : row();
-  const calls = { rights: [] as string[], business: [] as unknown[][], logs: [] as unknown[], mixed: 0 };
+  const calls = { rights: [] as string[], business: [] as unknown[][], logs: [] as unknown[], mixed: 0, mfa: [] as unknown[] };
   const modules = new Map<string, Record<string, any>>();
   const query = {
     select: () => query,
@@ -88,23 +93,37 @@ function fixture(options: Options = {}) {
         if (options.realJwt) return realGetToken(args);
         return options.token === undefined ? { id: ID, role: "admin", status: "active" } : options.token;
       } };
-      if (id === "./authOptions") return { auth: async () => {
+      if (id === "./authOptions" || id === "@/server/auth/authOptions") return { auth: async () => {
         if (options.authThrows) throw new Error(PRIVATE);
         return options.session ?? null;
       } };
-      if (id === "./principalRights") return execute("server/auth/principalRights.ts");
+      if (id === "./principalRights" || id === "@/server/auth/principalRights") return execute("server/auth/principalRights.ts");
+      if (id === "./adminMfaRuntime" || id === "@/server/auth/adminMfaRuntime") return { getAdminMfaRuntime: () => ({ authorizer: {
+        async check(identity: unknown) {
+          calls.mfa.push(identity);
+          if (options.mfa === "valid") return { ok: true };
+          return { ok: false, status: options.mfa === "unavailable" ? 503 : 403 };
+        },
+      }, async reserveAttempt() { return !options.limited; }, ...options.mfaProvider }) };
       if (id === "../../app/utils/roles" || id === "@/app/utils/roles") return execute("app/utils/roles.ts");
       if (id === "../db/dbServer") return { db: { from: () => query }, isSupabaseServerConfigured: true };
-      if (id === "./adminAccess" && file === "server/auth/roleGuards.ts") return execute("server/auth/adminAccess.ts");
+      if (id === "./adminAccess" && file.startsWith("server/auth/")) return execute("server/auth/adminAccess.ts");
       if (id === "@/server/auth/adminAccess") return execute("server/auth/adminAccess.ts");
       if (id === "@/server/auth/roleGuards") return execute("server/auth/roleGuards.ts");
-      if (id === "./apiAuth") return { getApiAuthContext: async () => {
+      if (id === "./apiAuth") return { getApiAuthContext: async (...args: unknown[]) => {
         calls.mixed++;
+        if (options.realMixedContext) return execute("server/auth/apiAuth.ts").getApiAuthContext(...args);
         return { userId: OTHER, role: "owner", isAdmin: false, activeProfileId: OTHER };
       } };
       if (id === "@/supabase/supabase-js" || id === "@supabase/supabase-js") return { createClient: () => {
         calls.business.push(["create-client"]); return businessDb;
       } };
+      if (id === "@/app/lib/apiAuth") return execute("server/auth/apiAuth.ts");
+      if (id === "@/app/lib/dbServer" && file === "server/auth/apiAuth.ts") return {
+        db: { from: () => ({ select: () => ({ eq: () => ({
+          maybeSingle: async () => ({ data: options.linkedProfile ?? null, error: null }),
+        }) }) }) },
+      };
       if (id === "@/app/lib/dbServer") return { db: businessDb };
       if (id === "@/server/db/dbServer") return { db: businessDb };
       if (id === "zod") return native(id);
@@ -138,7 +157,8 @@ function fixture(options: Options = {}) {
       throw new Error(`Unexpected import ${id} in ${file}`);
     }
     new Function("require", "exports", "process", "console", code)(requireModule, exports, {
-      env: { NEXTAUTH_SECRET: SECRET, SUPABASE_URL: "http://127.0.0.1:54321", NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:54321", SUPABASE_SERVICE_ROLE_KEY: "synthetic-only" },
+      env: { NEXTAUTH_SECRET: SECRET, SUPABASE_URL: "http://127.0.0.1:54321", NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:54321", SUPABASE_SERVICE_ROLE_KEY: "synthetic-only",
+        PLANETLS_ADMIN_MFA: options.mfa ? "local-pilot" : undefined, AUTH_URL: "http://127.0.0.1:3100" },
       cwd: () => "synthetic-workspace",
     }, { error: (...args: unknown[]) => calls.logs.push(args), warn: (...args: unknown[]) => calls.logs.push(args) });
     return exports;
@@ -157,6 +177,179 @@ const handlers = [
   ["project-advisor", "GET"], ["housing-photos/cleanup", "POST"],
   ["control-tower", "GET"], ["control-tower", "POST"],
 ] as const;
+
+test("pilote MFA : dix méthodes Administration refusent une session ancienne avant les accès métier", async () => {
+  const f = fixture({ mfa: "required" });
+  for (const [path, method] of handlers) {
+    const handler = f.execute(`app/api/admin/${path}/route.ts`)[method];
+    const response = await handler(f.request(method), { params: Promise.resolve({ id: OTHER }) });
+    assert.equal(response.status, 403, `${method} ${path}`);
+    assert.equal((await response.json()).code, "MFA_REQUIRED");
+  }
+  assert.equal(f.calls.business.length, 0);
+  assert.equal(f.calls.mfa.length, 0);
+});
+
+test("pilote MFA : le garde mixte vérifie la session du principal et préserve le propriétaire", async () => {
+  const token = { id: ID, role: "admin", planetlsSessionId: OTHER, planetlsSessionExpiresAt: Math.floor(Date.now() / 1000) + 60 };
+  for (const mfa of ["required", "valid", "unavailable"] as const) {
+    const f = fixture({ mfa, realMixedContext: true, token });
+    const result = await f.execute("server/auth/roleGuards.ts").requireApiRole(f.request(), new Set(["owner", "admin"]));
+    if (mfa === "valid") assert.equal(result.ok, true);
+    else assert.equal(result.response.status, mfa === "required" ? 403 : 503);
+    assert.deepEqual(f.calls.mfa, [{ principalId: ID, appSessionId: OTHER }]);
+  }
+  const owner = fixture({ mfa: "required" });
+  const result = await owner.execute("server/auth/roleGuards.ts").requireApiRole(owner.request(), new Set(["owner", "admin"]));
+  assert.equal(result.auth.role, "owner");
+  assert.equal(owner.calls.mfa.length, 0);
+});
+
+test("les refus mixtes précèdent toute lecture ou écriture métier", async () => {
+  const cases: { options: Options; status: number }[] = [
+    { options: { profile: row({ role: "concierge" }) }, status: 403 },
+    { options: { profile: row({ status: "suspended" }) }, status: 403 },
+    { options: { profile: null }, status: 401 },
+    { options: { readError: new Error(PRIVATE) }, status: 503 },
+    { options: { mfa: "required" }, status: 403 },
+    { options: { token: { id: ID, role: "owner" } }, status: 403 },
+    { options: {
+      token: { id: ID, role: "concierge", email: "fixture@example.invalid" },
+      profile: row({ role: "concierge" }),
+      linkedProfile: { id: OTHER, role: "admin", email: "fixture@example.invalid" },
+    }, status: 403 },
+  ];
+  for (const { options, status } of cases) {
+    const f = fixture({ ...options, realMixedContext: true });
+    const read = await f.execute("app/api/concierge/team/route.ts").GET(f.request());
+    const write = await f.execute("app/api/concierge/team/[id]/route.ts").PATCH(
+      f.request("PATCH", undefined, { name: "Équipe fictive" }), { params: Promise.resolve({ id: OTHER }) },
+    );
+    assert.equal(read.status, status);
+    assert.equal(write.status, status);
+    assert.deepEqual(f.calls.business, []);
+    if (options.token?.role !== "owner" && !options.linkedProfile) {
+      assert.deepEqual(f.calls.rights, [ID, ID]);
+    }
+  }
+});
+
+test("l’équipe utilise le rôle administratif courant ou le filtre du profil métier", async () => {
+  for (const mfa of [undefined, "valid"] as const) {
+    const f = fixture({
+      realMixedContext: true, mfa,
+      token: { id: ID, role: "super_admin", planetlsSessionId: OTHER,
+        planetlsSessionExpiresAt: Math.floor(Date.now() / 1000) + 60 },
+    });
+    const req = f.request();
+    const context = await f.execute("server/auth/apiAuth.ts").getApiAuthContext(req);
+    assert.equal(context.role, "admin");
+    assert.equal(context.isAdmin, true);
+    assert.equal((await f.execute("app/api/concierge/team/route.ts").GET(req)).status, 200);
+    assert.ok(f.calls.business.some(call => call[1] === "concierge_team_members"));
+    assert.ok(!f.calls.business.some(call => call[1] === "concierge_profile_id"));
+  }
+  const f = fixture({
+    realMixedContext: true, token: { id: ID, role: "owner", email: "fixture@example.invalid" },
+    linkedProfile: { id: OTHER, role: "concierge", email: "fixture@example.invalid" },
+  });
+  assert.equal((await f.execute("app/api/concierge/team/route.ts").GET(f.request())).status, 200);
+  assert.ok(f.calls.business.some(call => call[0] === "eq" && call[1] === "concierge_profile_id" && call[2] === OTHER));
+  const write = await f.execute("app/api/concierge/team/[id]/route.ts").PATCH(
+    f.request("PATCH", undefined, { name: "Équipe fictive" }), { params: Promise.resolve({ id: ID }) },
+  );
+  assert.equal(write.status, 200);
+  const updateIndex = f.calls.business.findIndex(call => call[0] === "update");
+  assert.ok(updateIndex >= 0);
+  assert.ok(f.calls.business.slice(updateIndex).some(
+    call => call[0] === "eq" && call[1] === "concierge_profile_id" && call[2] === OTHER,
+  ));
+  assert.deepEqual(f.calls.rights, []);
+});
+
+test("le contexte direct refuse la lecture des événements après rétrogradation", async () => {
+  const f = fixture({ realMixedContext: true, profile: row({ role: "owner" }) });
+  assert.equal((await f.execute("app/api/workflow-events/route.ts").GET(f.request())).status, 401);
+  assert.deepEqual(f.calls.rights, [ID]);
+  assert.deepEqual(f.calls.business, []);
+});
+
+test("pilote MFA : le point d’entrée refuse l’origine étrangère, la session ancienne et la limite atteinte", async () => {
+  const url = "http://127.0.0.1:3100/api/auth/administration-mfa";
+  const makeRequest = (origin: string) => new NextRequest(url, {
+    method: "POST",
+    headers: { origin, host: new URL(url).host, "content-type": "application/json" },
+    body: JSON.stringify({ action: "list", password: "synthetique" }),
+  });
+  const file = "app/api/auth/administration-mfa/route.ts";
+  const old = fixture({ mfa: "required" });
+  const handler = old.execute(file).POST;
+  assert.equal((await handler(makeRequest("https://elsewhere.invalid"))).status, 403);
+  assert.equal((await handler(makeRequest(new URL(url).origin))).status, 401);
+  const token = { id: ID, role: "admin", planetlsSessionId: OTHER, planetlsSessionExpiresAt: Math.floor(Date.now() / 1000) + 60 };
+  const limited = fixture({ mfa: "required", token, limited: true });
+  const response = await limited.execute(file).POST(makeRequest(new URL(url).origin));
+  assert.equal(response.status, 429);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+});
+
+test("pilote MFA : enrôlement autorisé et émission après un code accepté par le fournisseur simulé", async () => {
+  const origin = "http://127.0.0.1:3100";
+  const token = { id: ID, role: "admin", email: "fixture@example.invalid",
+    planetlsSessionId: OTHER, planetlsSessionExpiresAt: Math.floor(Date.now() / 1000) + 60 };
+  const factorId = "33333333-3333-4333-8333-333333333333";
+  let issued = 0;
+  let localSignOuts = 0;
+  let closeError = false;
+  let factor: { id: string; factor_type: string; status: string } | null = null;
+  const f = fixture({ mfa: "required", token, mfaProvider: {
+    authorizer: {
+      check: async () => ({ ok: false, status: 403 }),
+      issue: async () => { issued++; return { ok: true }; },
+    },
+    canEnroll: async () => true,
+    reserveEnrollment: async () => true,
+    verifyClaims: async () => ({ sub: ID, session_id: OTHER }),
+    now: () => 1,
+    newAuthClient: () => ({
+      auth: {
+        signInWithPassword: async () => ({ data: { user: { id: ID }, session: { access_token: "mock-aal1" } }, error: null }),
+        signOut: async ({ scope }: { scope: string }) => {
+          assert.equal(scope, "local");
+          localSignOuts++;
+          return { error: closeError ? new Error(PRIVATE) : null };
+        },
+        mfa: {
+          listFactors: async () => ({ data: { all: factor ? [factor] : [] }, error: null }),
+          enroll: async () => {
+            factor = { id: factorId, factor_type: "totp", status: "unverified" };
+            return { data: { id: factorId, totp: { secret: "synthetique", qr_code: "data:image/svg+xml;utf-8,<svg/>" } }, error: null };
+          },
+          challengeAndVerify: async ({ code }: { code: string }) => code === "123456" ?
+            { data: { access_token: "mock-aal2" }, error: null } : { data: null, error: { status: 422 } },
+        },
+      },
+    }),
+  } });
+  const invoke = (action: string, code = "") => f.execute("app/api/auth/administration-mfa/route.ts").POST(
+    new NextRequest(origin + "/api/auth/administration-mfa", {
+      method: "POST", headers: { origin, host: new URL(origin).host, "content-type": "application/json" },
+      body: JSON.stringify({ action, password: "synthetique", factorId, code }),
+    }),
+  );
+  const enrollment = await invoke("enroll");
+  assert.equal(enrollment.status, 200);
+  assert.equal((await enrollment.json()).factorId, factorId);
+  assert.equal((await invoke("verify", "000000")).status, 403);
+  assert.equal(issued, 0);
+  assert.equal((await invoke("verify", "123456")).status, 200);
+  assert.equal(issued, 1);
+  assert.equal(localSignOuts, 2);
+  closeError = true;
+  const failedClose = await invoke("list");
+  assert.equal(failedClose.status, 503);
+  assert.ok(!(await failedClose.text()).includes(PRIVATE));
+});
 
 const refused = [
   { name: "unauthenticated", options: { token: null }, status: 401 },

@@ -22,14 +22,49 @@ const authSource = compile("../server/auth/authOptions.ts");
 function load(source: string, env: Record<string, string>, dependencies: Record<string, unknown>, logger: object = { error() {} }) {
   const exports: Record<string, unknown> = {};
   runInNewContext(source, {
-    exports, process: { env }, console: logger,
+    exports, process: { env }, console: logger, crypto: globalThis.crypto,
     require(name: string) {
+      if (name === "node:async_hooks") return require(name);
       assert.ok(Object.hasOwn(dependencies, name), name);
       return dependencies[name];
     },
   });
   return exports;
 }
+
+test("Auth.js crée un identifiant par connexion, le conserve et révoque la même session à la déconnexion", async () => {
+  const revoked: { principalId: string; appSessionId: string }[] = [];
+  const { authOptions } = load(authSource, { PLANETLS_ADMIN_MFA: "local-pilot" }, {
+    "next-auth": () => ({}),
+    "next-auth/providers/credentials": (options: unknown) => options,
+    "next-auth/providers/github": () => ({}),
+    "next-auth/providers/google": () => ({}),
+    "@supabase/supabase-js": { createClient: () => ({}) },
+    "@/app/utils/roles": { resolveUserRole: (role: string) => role },
+    "@/server/logging/authDebug": { logAuthDebug() {} },
+    "./adminMfaRuntime": { getAdminMfaRuntime: () => ({ authorizer: {
+      async revoke(identity: { principalId: string; appSessionId: string }) {
+        revoked.push(identity);
+        return { ok: true };
+      },
+    } }) },
+  }) as { authOptions: {
+    callbacks: { jwt(args: Record<string, unknown>): Promise<Record<string, unknown>> };
+    events: { signOut(args: { token: Record<string, unknown> }): Promise<void> };
+  } };
+  const user = { id: "11111111-1111-4111-8111-111111111111", role: "admin" };
+  const first = await authOptions.callbacks.jwt({ token: {}, user, account: { provider: "credentials" } });
+  const second = await authOptions.callbacks.jwt({ token: {}, user, account: { provider: "credentials" } });
+  assert.equal(typeof first.planetlsSessionId, "string");
+  assert.notEqual(first.planetlsSessionId, second.planetlsSessionId);
+  const refreshed = await authOptions.callbacks.jwt({ token: { ...first }, trigger: "update", session: { planetlsSessionId: "forged" } });
+  assert.equal(refreshed.planetlsSessionId, first.planetlsSessionId);
+  assert.equal(refreshed.planetlsSessionExpiresAt, first.planetlsSessionExpiresAt);
+  await authOptions.events.signOut({ token: first });
+  assert.equal(revoked.length, 1);
+  assert.equal(revoked[0]?.principalId, user.id);
+  assert.equal(revoked[0]?.appSessionId, first.planetlsSessionId);
+});
 
 function loadRoute(overrides: Record<string, string> = {}, lookupFails = false) {
   const env = {
