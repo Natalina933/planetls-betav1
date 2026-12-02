@@ -19,10 +19,11 @@ const compiled = new Map<string, string>();
 type Row = Record<string, any>;
 type Options = {
   role?: string; claim?: string; actor?: "owner" | "concierge" | "foreign";
-  profile?: unknown; token?: Row | null; selected?: Row;
+  profile?: Row | null; token?: Row | null; selected?: Row;
   readError?: boolean; readThrows?: boolean; tokenThrows?: boolean; invalidJwt?: boolean;
   status?: string; session?: Row | null; authThrows?: boolean; objectMissing?: boolean; objectError?: boolean; objectThrows?: boolean; objectMismatch?: boolean;
   rpcError?: string; assignmentReadError?: boolean; assignmentsDisabled?: boolean; rpcReplay?: boolean;
+  unavailableTable?: string;
 };
 
 function fixture(options: Options = {}) {
@@ -55,7 +56,7 @@ function fixture(options: Options = {}) {
           calls.profiles.push(String(rows[0]?.id ?? 'missing'));
           if (options.readThrows) throw new Error(PRIVATE);
           const data = projection.includes('status')
-            ? requestedProfileId === ID ? profile : options.selected ?? null
+            ? requestedProfileId === (profile?.id ?? ID) ? profile : options.selected ?? null
             : rows[0] ?? null;
           return { data, error: options.readError ? { message: PRIVATE } : null };
         }
@@ -63,6 +64,7 @@ function fixture(options: Options = {}) {
         return { data: single ? rows[0] ?? null : rows, error: null };
       }
       calls.business.push(table + ':' + operation);
+      if (table === options.unavailableTable) return { data: null, error: { code: "08006" } };
       if (table === "mission_provider_assignments" && options.assignmentReadError) return { data: null, error: { code: "42P01" } };
       let rows = (tables[table] ?? []).filter(row => filters.every(filter => filter(row)));
       if (operation === "insert") {
@@ -167,6 +169,81 @@ function fixture(options: Options = {}) {
   }
   return { invoke, calls, tables, mission, objects };
 }
+
+test("les interventions et les compteurs restent propres à chaque Artisan simulé", async () => {
+  for (const [actor, other] of [[ID, FOREIGN], [FOREIGN, ID]]) {
+    const identity = { id: actor, role: "provider", email: "actor@example.invalid" };
+    const f = fixture({ role: "provider", token: identity, profile: { ...identity, status: "active" } });
+    f.tables.provider_interventions.push(
+      { id: PROOF, provider_profile_id: actor, status: "pending" },
+      { id: MISSION, provider_profile_id: other, status: "completed" },
+    );
+    const response = await f.invoke("provider/interventions", "GET");
+    assert.equal(response.status, 200);
+    const { items, summary } = await response.json();
+    assert.deepEqual(items.map((item: Row) => item.id), [PROOF]);
+    assert.deepEqual(summary, { total: 1, in_progress: 0, pending: 1, completed: 0 });
+
+    for (const method of ["PATCH", "DELETE"]) {
+      assert.equal((await f.invoke("provider/interventions/[id]", method, { title: "Test" })).status, 404);
+    }
+    assert.deepEqual(f.calls.writes, []);
+  }
+});
+
+test("la création d'intervention vérifie le client et réserve l'affectation au serveur", async () => {
+  const f = fixture({ role: "provider" });
+  f.tables.provider_clients = [{ id: FOREIGN, provider_profile_id: FOREIGN }, { id: PROOF, provider_profile_id: ID }];
+  const route = "provider/interventions";
+  assert.equal((await f.invoke(route, "POST", { title: "Test", client_id: FOREIGN })).status, 404);
+  assert.equal((await f.invoke(route, "POST", { title: "Test", owner_profile_id: OWNER })).status, 400);
+  assert.equal((await f.invoke(route, "POST", { title: "Test", reservation_id: FOREIGN })).status, 400);
+  assert.deepEqual(f.calls.writes, []);
+  const response = await f.invoke(route, "POST", { title: "Test", client_id: PROOF, provider_profile_id: FOREIGN });
+  assert.equal(response.status, 201);
+  assert.equal((await response.json()).provider_profile_id, ID);
+});
+
+test("les rattachements existants distinguent absence de droit et panne de lecture", async () => {
+  const f = fixture({ role: "provider" });
+  f.tables.provider_interventions.push({ id: MISSION, provider_profile_id: ID });
+  f.tables.provider_clients = [{ id: FOREIGN, provider_profile_id: FOREIGN }];
+  assert.equal((await f.invoke("provider/interventions/[id]", "PATCH", { client_id: FOREIGN })).status, 404);
+  assert.equal((await f.invoke("provider/alerts", "POST", { title: "Test", intervention_id: FOREIGN })).status, 404);
+  assert.deepEqual(f.calls.writes, []);
+  assert.equal((await f.invoke("provider/alerts", "POST", { title: "Test", intervention_id: MISSION })).status, 201);
+
+  const unavailable = fixture({ role: "provider", unavailableTable: "provider_clients" });
+  assert.equal((await unavailable.invoke("provider/interventions", "POST", { title: "Test", client_id: FOREIGN })).status, 500);
+  assert.deepEqual(unavailable.calls.writes, []);
+});
+
+test("les interventions distinguent session absente, rôle refusé et droits indisponibles", async () => {
+  for (const [options, status] of [
+    [{ token: null }, 401],
+    [{ role: "owner" }, 403],
+    [{ role: "concierge" }, 403],
+    [{ role: "admin" }, 403],
+    [{ role: "provider", readError: true }, 503],
+  ] as [Options, number][]) {
+    const f = fixture(options);
+    assert.equal((await f.invoke("provider/interventions", "GET")).status, status);
+    assert.deepEqual(f.calls.business, []);
+  }
+});
+
+test("les téléchargements de justificatifs restent dans le dossier du titulaire", async () => {
+  const f = fixture({ role: "provider" });
+  const document = { id: MISSION, provider_profile_id: ID, label: "Justificatif", storage_bucket: "mission-evidence",
+    storage_path: `provider-profiles/${ID}/123-${PROOF}.pdf` };
+  f.tables.provider_profile_documents = [document];
+  const route = "provider/profile-documents/[id]/download";
+  assert.equal((await f.invoke(route, "GET")).status, 404);
+  assert.equal(f.calls.storage.length, 0);
+  document.storage_path = `provider-profiles/${ID}/123-${MISSION}.pdf`;
+  assert.equal((await f.invoke(route, "GET")).status, 302);
+  assert.equal(f.calls.storage[0]?.file, document.storage_path);
+});
 
 const DOWNLOAD = "missions/[id]/files/[proofId]/download";
 const storageProof = (overrides: Row = {}) => ({ id: PROOF, label: "Synthetic proof", storage_bucket: "mission-evidence", storage_path: FILE_PATH, ...overrides });

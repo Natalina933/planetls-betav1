@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { hasAssignmentReference } from "@/app/api/_shared/providerAssignmentInput";
 import { attachProviderInterventionReports } from "@/app/api/_shared/providerInterventionReports";
 import { asLooseSupabaseClient } from "@/app/api/_shared/untypedSupabase";
-import { providerDb } from "../shared";
+import { checkProviderReference, providerDb } from "../shared";
 import { requireCurrentProviderAccess as requireProviderAuth } from "@/app/api/_shared/currentProviderAccess";
 import type { ProviderInsert, ProviderRow } from "@/types/supabase-provider";
 
@@ -71,11 +71,16 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "title requis" }, { status: 400 });
   }
 
+  if (body?.owner_profile_id != null || body?.reservation_id != null) {
+    return NextResponse.json({ error: "Utilisez le parcours d’affectation pour associer un propriétaire ou un séjour." }, { status: 400 });
+  }
+  const clientId = typeof body?.client_id === "string" ? body.client_id : null;
+  const deniedReference = await checkProviderReference("provider_clients", clientId, providerProfileId);
+  if (deniedReference) return deniedReference;
+
   const insertPayload: ProviderInsert<"provider_interventions"> = {
     provider_profile_id: providerProfileId,
-    client_id: typeof body?.client_id === "string" ? body.client_id : null,
-    owner_profile_id: typeof body?.owner_profile_id === "string" ? body.owner_profile_id : null,
-    reservation_id: typeof body?.reservation_id === "string" ? body.reservation_id : null,
+    client_id: clientId,
     title,
     description: typeof body?.description === "string" ? body.description : null,
     service_label: typeof body?.service_label === "string" ? body.service_label : null,

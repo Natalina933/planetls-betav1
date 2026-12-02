@@ -32,6 +32,29 @@ export async function requireProviderAuth(req: NextRequest) {
   return requireApiRole(req, PROVIDER_ROLES);
 }
 
+export async function checkProviderReference(
+  table: "provider_clients" | "provider_interventions",
+  id: string | null | undefined,
+  providerProfileId: string,
+) {
+  if (id == null) return null;
+
+  const { data, error } = await providerDb
+    .from(table)
+    .select("id")
+    .eq("id", id)
+    .eq("provider_profile_id", providerProfileId)
+    .maybeSingle();
+
+  if (error) {
+    return NextResponse.json({ error: "Vérification de la référence indisponible." }, { status: 500 });
+  }
+  if (!data) {
+    return NextResponse.json({ error: "Référence introuvable." }, { status: 404 });
+  }
+  return null;
+}
+
 export function isProviderSchemaMissing(
   error: { code?: string } | null | undefined,
 ) {

@@ -21,8 +21,17 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
   const { userId, role } = guard.auth;
   const isAdmin = role === "admin" || role === "super_admin";
   if (!isAdmin && document.provider_profile_id !== userId) return NextResponse.json({ error: "Acces refuse." }, { status: 403 });
-  const { data: signed, error: signError } = await db.storage.from(String(document.storage_bucket ?? "mission-evidence"))
-    .createSignedUrl(String(document.storage_path), TTL_SECONDS, { download: String(document.label ?? "justificatif") });
+  const { provider_profile_id: providerId, storage_bucket: bucket, storage_path: path } = document;
+  if (
+    typeof providerId !== "string" || !UUID.test(providerId) ||
+    bucket !== "mission-evidence" || typeof path !== "string" ||
+    !path.startsWith(`provider-profiles/${providerId}/`) ||
+    !/^\d+-[0-9a-f-]{36}\.[a-z0-9]{2,8}$/.test(path.split("/").slice(2).join("/"))
+  ) {
+    return NextResponse.json({ error: "Justificatif introuvable." }, { status: 404 });
+  }
+  const { data: signed, error: signError } = await db.storage.from(bucket)
+    .createSignedUrl(path, TTL_SECONDS, { download: String(document.label ?? "justificatif") });
   if (signError || !signed?.signedUrl) return NextResponse.json({ error: "Signature du lien impossible." }, { status: 500 });
   if (req.nextUrl.searchParams.get("format") === "json") return NextResponse.json({ signed_url: signed.signedUrl, expires_in: TTL_SECONDS });
   return NextResponse.redirect(signed.signedUrl, { status: 302 });

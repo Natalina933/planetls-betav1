@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { providerDb, requireProviderAuth } from "../shared";
+import { checkProviderReference, providerDb, requireProviderAuth } from "../shared";
 import type { ProviderInsert, ProviderRow } from "@/types/supabase-provider";
 
 type ProviderAlertRow = ProviderRow<"provider_alerts">;
@@ -58,9 +58,13 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "title requis" }, { status: 400 });
   }
 
+  const interventionId = typeof body?.intervention_id === "string" ? body.intervention_id : null;
+  const deniedReference = await checkProviderReference("provider_interventions", interventionId, providerProfileId);
+  if (deniedReference) return deniedReference;
+
   const insertPayload: ProviderInsert<"provider_alerts"> = {
     provider_profile_id: providerProfileId,
-    intervention_id: typeof body?.intervention_id === "string" ? body.intervention_id : null,
+    intervention_id: interventionId,
     alert_type: typeof body?.alert_type === "string" ? body.alert_type : "general",
     severity: typeof body?.severity === "string" ? body.severity : "normal",
     title,

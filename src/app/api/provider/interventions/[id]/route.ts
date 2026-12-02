@@ -8,6 +8,7 @@ import {
 } from "@/app/api/_shared/providerInterventionReports";
 import { asLooseSupabaseClient } from "@/app/api/_shared/untypedSupabase";
 import {
+  checkProviderReference,
   isProviderSchemaMissing,
   providerDb,
   providerSchemaMissingResponse,
@@ -37,6 +38,9 @@ export async function PATCH(
     return NextResponse.json({ error: "Les références d’affectation sont réservées au serveur." }, { status: 400 });
   }
   const completionReportInput = readProviderInterventionReportInput(body);
+  const clientId = typeof body?.client_id === "string" ? body.client_id : undefined;
+  const deniedReference = await checkProviderReference("provider_clients", clientId, providerProfileId);
+  if (deniedReference) return deniedReference;
 
   const updatePayload: ProviderUpdate<"provider_interventions"> = {
     title: typeof body?.title === "string" ? body.title : undefined,
@@ -49,7 +53,7 @@ export async function PATCH(
     budget_amount: typeof body?.budget_amount === "number" ? body.budget_amount : undefined,
     currency: typeof body?.currency === "string" ? body.currency : undefined,
     location_label: typeof body?.location_label === "string" ? body.location_label : undefined,
-    client_id: typeof body?.client_id === "string" ? body.client_id : undefined,
+    client_id: clientId,
     metadata:
       body?.metadata && typeof body.metadata === "object" && !Array.isArray(body.metadata)
         ? (body.metadata as Json)
@@ -127,11 +131,13 @@ export async function DELETE(
   }
   const { id } = await context.params;
 
-  const { error } = await providerDb
+  const { data, error } = await providerDb
     .from("provider_interventions")
     .delete()
     .eq("id", id)
-    .eq("provider_profile_id", providerProfileId);
+    .eq("provider_profile_id", providerProfileId)
+    .select("id")
+    .maybeSingle();
 
   if (error) {
     if (isProviderSchemaMissing(error)) {
@@ -140,5 +146,8 @@ export async function DELETE(
     return NextResponse.json({ error: "Erreur suppression intervention" }, { status: 500 });
   }
 
+  if (!data) {
+    return NextResponse.json({ error: "Intervention introuvable" }, { status: 404 });
+  }
   return NextResponse.json({ success: true });
 }
