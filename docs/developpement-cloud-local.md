@@ -1,5 +1,42 @@
 # Développer PlanetLS sur deux ordinateurs
 
+## CLOUD-02 — Restaurer le fichier privé sur Windows
+
+Sur chaque poste, ouvrir le dossier PlanetLS dans VS Code, puis ouvrir un terminal PowerShell dans ce dossier. `git rev-parse --show-toplevel` doit indiquer la racine du dépôt et `git check-ignore -- .env.cloud.local` doit afficher `.env.cloud.local`. Si le fichier est absent, créer un fichier portant exactement ce nom dans l’explorateur de VS Code, au même niveau que `package.json`. Enregistrer en **UTF-8 sans BOM**.
+
+Copier ce modèle dans l’éditeur. Les champs vides sont à compléter localement.
+
+```dotenv
+NEXT_PUBLIC_SUPABASE_URL=https://rhvyvpuqnsgrgacbwwqf.supabase.co
+SUPABASE_URL=https://rhvyvpuqnsgrgacbwwqf.supabase.co
+NEXT_PUBLIC_SUPABASE_ANON_KEY=
+SUPABASE_SERVICE_ROLE_KEY=
+WORKSPACE_QUICK_LOGIN_ENABLED=true
+PLS_STAGING_OWNER_EMAIL=
+PLS_STAGING_OWNER_PASSWORD=
+PLS_STAGING_CONCIERGE_EMAIL=
+PLS_STAGING_CONCIERGE_PASSWORD=
+PLS_STAGING_PROVIDER_EMAIL=
+PLS_STAGING_PROVIDER_PASSWORD=
+PLS_STAGING_ADMIN_EMAIL=
+PLS_STAGING_ADMIN_PASSWORD=
+```
+
+1. Dans le tableau de bord Supabase, sélectionner **planetls-staging** et vérifier la référence **rhvyvpuqnsgrgacbwwqf** avant d’ouvrir **Settings → API Keys**. Utiliser les clés JWT existantes `anon` et `service_role` de ce projet. Le lanceur actuel attend ces deux formats hérités. Récupérer les clés sur chaque poste depuis le tableau de bord. [Documentation Supabase sur les clés API](https://supabase.com/docs/guides/getting-started/api-keys)
+2. Reporter les huit valeurs des **quatre comptes de test existants** depuis le coffre chiffré déjà utilisé par la responsable. Si elles n’y sont pas encore, les enregistrer depuis le fichier déjà configuré sur le premier poste, via un éditeur privé. Coller les valeurs uniquement dans le coffre et l’éditeur local. Éviter les dossiers partagés et conserver les permissions du fichier limitées au compte Windows de travail. Si une valeur manque, suspendre la recette du compte concerné.
+3. Enregistrer, puis lancer `npm run dev:cloud`. Le message attendu indique **mode CLOUD** et l’adresse locale `http://127.0.0.1:3000`. Ouvrir `/login` sur cette adresse. Tester les quatre espaces un à un, vérifier le profil affiché et utiliser « Se déconnecter » entre chaque session. Le mode Cloud ne lance ni Docker ni la CLI Supabase. `npm run dev` utilise le même lanceur.
+4. Pour la recette automatisée, arrêter le serveur avec Ctrl+C et lancer `npm run dev:cloud -- --port 3118 --isolated`. Dans un deuxième terminal à la même racine, lancer `node scripts/verify-staging-test-login.mjs --real-staging`. Relever la date, le SHA et le résultat sur chaque poste. Garder l’artefact généré dans son dossier ignoré par Git. Cette recette utilise les comptes existants et lit les profils, sans provisionnement ni écriture métier.
+
+| Message de démarrage | Vérification à faire dans l’éditeur |
+| --- | --- |
+| `ENOENT` suivi de `.env.cloud.local` | Vérifier le nom exact, l’absence d’extension `.txt` et l’emplacement à côté de `package.json`. |
+| Configuration incomplète, doublon ou BOM | Vérifier les quatre paramètres Supabase, une occurrence par variable et l’encodage UTF-8 sans BOM. |
+| URL incohérentes, rôles ou projet des clés différents, cible interdite | Reprendre les deux URL et les deux clés ensemble depuis le seul projet staging. Fermer le lanceur tant que la cible demeure incertaine. |
+| Variables Supabase héritées ignorées | Le fichier dédié validé est prioritaire pour le processus Next.js. Les variables de Windows et VS Code ne nécessitent aucune modification. |
+| Diagnostic du sélecteur signalant des variables manquantes | Vérifier le drapeau et les huit champs privés dans le fichier dédié, puis redémarrer. |
+
+Conserver ce modèle dans le guide et les identifiants de test dans le coffre chiffré. Le fichier privé reste propre à chaque poste. Les fichiers `.env` et `.env.local` historiques sont exclus de cette procédure. Si les clés JWT existantes deviennent indisponibles, traiter leur remplacement dans un lot distinct et recetter la validation de cible avant d’adopter un nouveau format.
+
 ## P2-08F — Correctif propre profil appliqué — 29 novembre 2026
 
 La migration ciblée `20261129120000_profiles_authenticated_self_read.sql` est qualifiée sur une base fraîche et une base existante représentative du schéma staging, puis appliquée au seul staging après autorisation explicite. Elle ajoute seulement SELECT pour `authenticated` lorsque `id = auth.uid()`, sans exception de compte de test ni lecture privilégiée de secours. La version et son texte exact sont enregistrés dans le registre de migrations. Aucune autre migration en attente appliquée, aucun `db push` global. Les quatre connexions PlanetLS et déconnexions via le menu applicatif sont maintenant validées réellement.
