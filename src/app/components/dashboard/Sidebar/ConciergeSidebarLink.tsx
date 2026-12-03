@@ -25,22 +25,21 @@ export function ConciergeSidebarLink({ item, active, compact, count, onNavigate 
     const rect = event.currentTarget.getBoundingClientRect();
     setTooltip({ top: rect.top + rect.height / 2, left: rect.right + 10 });
   };
-  const alias = item.path === "/dashboard/concierge/billing";
-  const description = `${item.label}${alias ? " — espace commun Devis et Factures" : ""}`;
   return <>
     <Link href={item.path} className={`${styles.link} ${active ? styles.active : ""}`}
       aria-current={active ? "page" : undefined}
       aria-label={`${item.label}${count ? `, ${count} notification(s)` : ""}`}
       aria-describedby={compact && tooltip ? tooltipId : undefined}
-      onClick={() => { setTooltip(null); onNavigate(); }}
+      onClick={() => setTooltip(null)}
+      onNavigate={onNavigate}
       onFocus={showTooltip} onMouseEnter={showTooltip}
       onBlur={() => setTooltip(null)} onMouseLeave={() => setTooltip(null)}
-      onKeyDown={event => { if (event.key === "Escape") { setTooltip(null); event.stopPropagation(); } }}>
+      onKeyDown={event => { if (event.key === "Escape" && tooltip) { setTooltip(null); event.stopPropagation(); } }}>
       {item.icon && <item.icon className={styles.icon} aria-hidden="true" />}
       <span className={styles.conciergeLinkLabel}>{item.label}</span>
       {count > 0 && <span className={styles.itemBadge} aria-hidden="true">{count > 9 ? "9+" : count}</span>}
     </Link>
     {compact && tooltip && createPortal(<span id={tooltipId} role="tooltip" className={styles.conciergeTooltip}
-      style={{ top: tooltip.top, left: tooltip.left }}>{description}</span>, document.body)}
+      style={{ top: tooltip.top, left: tooltip.left }}>{item.label}</span>, document.body)}
   </>;
 }

@@ -1,11 +1,12 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Image from "next/image";
 import { usePathname, useSearchParams } from "next/navigation";
-import { FiX, FiChevronRight } from "react-icons/fi";
+import { FiX, FiChevronDown, FiChevronRight } from "react-icons/fi";
 import { useTheme } from "@/app/providers/ThemeProvider";
-import { getConciergeActiveLabel } from "./conciergeNavigation";
+import { CONCIERGE_GROUPS_KEY, getConciergeActiveLabel, groupConciergeNavigation, parseConciergeGroups, readConciergePreference, saveConciergePreference } from "./conciergeNavigation";
+import { CONCIERGE_PROFILE_TAB_IDS } from "@/app/components/dashboard/concierge/conciergeTabsConfig";
 import { ConciergeSidebarLink } from "./ConciergeSidebarLink";
 import { ConciergeOrnament, ConciergeMuchaIllustration } from "./ConciergeOrnaments";
 import { getOwnerActivePath } from "./ownerNavigation";
@@ -23,6 +24,7 @@ import styles from "./Sidebar.module.scss";
 interface SidebarProps {
   isOpen: boolean;
   toggleSidebar: () => void;
+  closeConciergeDrawer?: () => void;
   className?: string;
   mobileBreakpoint?: number;
   conciergeBranding?: boolean;
@@ -42,31 +44,68 @@ const roleThemeClasses: Record<string, string> = {
   provider: styles.providerTheme,
 };
 
-const Sidebar: React.FC<SidebarProps> = ({ isOpen, toggleSidebar, className = "", mobileBreakpoint = 900, conciergeBranding = false }) => {
+const conciergeGroups = groupConciergeNavigation(sidebarConfig.concierge);
+const conciergeSections = conciergeGroups.flatMap(({ section }) => section ? [section] : []);
+const subscribeToPreferences = (notify: () => void) => {
+  window.addEventListener("storage", notify);
+  return () => window.removeEventListener("storage", notify);
+};
+const readStoredGroups = () => readConciergePreference(CONCIERGE_GROUPS_KEY);
+const readNoStoredGroups = () => null;
+
+const Sidebar: React.FC<SidebarProps> = ({ isOpen, toggleSidebar, closeConciergeDrawer, className = "", mobileBreakpoint = 900, conciergeBranding = false }) => {
   const { userType } = useUserType();
   const { theme } = useTheme();
   const pathname = usePathname();
   const query = useSearchParams().toString();
   const navigationKey = `${pathname}?${query}`;
+  const previousDrawerLocation = useRef(navigationKey);
   const [ownerGroup, setOwnerGroup] = useState<{ key: string; label: string | null } | null>(null);
+  const isConcierge = userType === "concierge";
+  const [chosenGroups, setChosenGroups] = useState<string[] | null>(null);
+  const storedGroups = useSyncExternalStore(subscribeToPreferences, isConcierge ? readStoredGroups : readNoStoredGroups, readNoStoredGroups);
+  const openConciergeGroups = chosenGroups ?? parseConciergeGroups(storedGroups, conciergeSections);
+  const [collapsedActiveGroup, setCollapsedActiveGroup] = useState<string | null>(null);
+  const [previousNavigation, setPreviousNavigation] = useState(navigationKey);
+  if (previousNavigation !== navigationKey) {
+    setPreviousNavigation(navigationKey);
+    setCollapsedActiveGroup(null);
+  }
   const isConciergeWorkspace = conciergeBranding || userType?.toLowerCase().includes("concierge") || false;
   const [isMobileViewport, setIsMobileViewport] = useState(false);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
-  const ownerDrawerOpen = userType === "owner" && isMobileViewport && isOpen;
+  const managedDrawerOpen = (userType === "owner" || isConcierge) && isMobileViewport && isOpen;
   const [notificationCounts, setNotificationCounts] = useState<Record<string, number>>({});
   const [refreshTick, setRefreshTick] = useState(0);
   const isNocturneConcierge = isConciergeWorkspace && theme === "mucha-dark";
-  const compact = isNocturneConcierge && !isMobileViewport && !isOpen;
+  const compact = isConcierge && !isMobileViewport && !isOpen;
 
   const menuItems =
     userType && sidebarConfig[userType as keyof typeof sidebarConfig]
       ? sidebarConfig[userType as keyof typeof sidebarConfig]
       : [];
 
-  const conciergeActiveLabel = getConciergeActiveLabel(menuItems, pathname, query);
+  const conciergeActiveLabel = isConcierge ? getConciergeActiveLabel(menuItems, pathname, query, CONCIERGE_PROFILE_TAB_IDS) : undefined;
   const ownerActivePath = userType === "owner" ? getOwnerActivePath(menuItems, pathname, query) : undefined;
   const activeGroup = menuItems.find(item => item.children && (item.path === ownerActivePath || item.children.some(child => child.path === ownerActivePath)))?.label;
   const openOwnerGroup = ownerGroup?.key === navigationKey ? ownerGroup.label : activeGroup;
+
+  function renderConciergeLink(item: (typeof sidebarConfig.concierge)[number]) {
+    return <ConciergeSidebarLink
+      key={item.path}
+      item={item}
+      active={item.label === conciergeActiveLabel}
+      compact={compact}
+      count={item.notificationKey ? notificationCounts[item.notificationKey] ?? 0 : 0}
+      onNavigate={() => { if (isMobileViewport) (closeConciergeDrawer ?? toggleSidebar)(); }}
+    />;
+  }
+
+  useEffect(() => {
+    const navigated = previousDrawerLocation.current !== navigationKey;
+    previousDrawerLocation.current = navigationKey;
+    if (navigated && isConcierge && isMobileViewport && isOpen) closeConciergeDrawer?.();
+  }, [closeConciergeDrawer, isConcierge, isMobileViewport, isOpen, navigationKey]);
 
   const loadNotificationCounts = useCallback(async (signal: AbortSignal) => {
     if (userType !== "concierge" && userType !== "owner") {
@@ -135,24 +174,24 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, toggleSidebar, className = ""
   }, [isOpen, isMobileViewport]);
 
   useEffect(() => {
-    if (!ownerDrawerOpen) return;
+    if (!managedDrawerOpen) return;
     const previousFocus = document.activeElement;
     closeButtonRef.current?.focus();
     return () => {
       if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus();
     };
-  }, [ownerDrawerOpen]);
+  }, [managedDrawerOpen]);
 
   useEffect(() => {
     const handleEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && isOpen) {
+      if (event.key === "Escape" && isOpen && (!isConcierge || isMobileViewport)) {
         toggleSidebar();
       }
     };
 
     document.addEventListener("keydown", handleEscape);
     return () => document.removeEventListener("keydown", handleEscape);
-  }, [isOpen, toggleSidebar]);
+  }, [isConcierge, isMobileViewport, isOpen, toggleSidebar]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -209,7 +248,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, toggleSidebar, className = ""
         aria-label="Sidebar"
         data-compact={compact ? "" : undefined}
         inert={isMobileViewport && !isOpen ? true : undefined}
-        onKeyDown={ownerDrawerOpen ? (event) => {
+        onKeyDown={managedDrawerOpen ? (event) => {
           if (event.key !== "Tab") return;
           const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>("a[href], button:not(:disabled)"))
             .filter((item) => item.tabIndex >= 0 && !item.closest("[inert]") && item.getClientRects().length > 0);
@@ -253,7 +292,33 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, toggleSidebar, className = ""
 
         <div className={styles.sidebarBody}>
         <nav className={styles.nav}>
-          {menuItems.length === 0 ? (
+          {isConcierge ? conciergeGroups.map(({ section, items }, index) => {
+            if (!section) return items.map(renderConciergeLink);
+            const groupId = `concierge-sidebar-group-${index}`;
+            const active = items.some(item => item.label === conciergeActiveLabel);
+            const open = (active && collapsedActiveGroup !== section) || openConciergeGroups.includes(section);
+            const count = items.some(item => item.notificationKey === "concierge-requests")
+              ? notificationCounts["concierge-requests"] ?? 0 : 0;
+            return (
+              <div key={section} className={styles.conciergeGroup}>
+                <button type="button" className={styles.conciergeGroupToggle} hidden={compact}
+                  data-active={active && !open ? "" : undefined}
+                  aria-expanded={open} aria-controls={groupId}
+                  onClick={() => {
+                    if (active) setCollapsedActiveGroup(open ? section : null);
+                    const next = open ? openConciergeGroups.filter(value => value !== section) : [...openConciergeGroups, section];
+                    setChosenGroups(next);
+                    saveConciergePreference(CONCIERGE_GROUPS_KEY, JSON.stringify(next));
+                  }}>
+                  <span>{section}</span>
+                  {!open && count > 0 && <span className={styles.conciergeGroupBadge} aria-label={`${count} demandes`}>{count > 9 ? "9+" : count}</span>}
+                  <FiChevronDown className={open ? styles.rotate : undefined} aria-hidden="true" />
+                </button>
+                <div id={groupId} hidden={!compact && !open}>{items.map(renderConciergeLink)}</div>
+                {isNocturneConcierge && !compact && <ConciergeOrnament kind="separator" className={styles.conciergeSeparator} />}
+              </div>
+            );
+          }) : menuItems.length === 0 ? (
             <p>Aucun menu disponible</p>
           ) : (
             menuItems.map((item) => {
@@ -264,22 +329,17 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, toggleSidebar, className = ""
                   key={item.label}
                   className={isOwnerBottomItem ? styles.ownerBottomGroup : undefined}
                 >
-                  {(userType === "owner" || userType === "concierge") && item.section && !isOwnerBottomItem ? <p className={styles.sectionLabel}>{item.section}{isNocturneConcierge && <ConciergeOrnament kind="separator" className={styles.conciergeSeparator} />}</p> : null}
-                  {isNocturneConcierge ? <ConciergeSidebarLink
-                    item={item} active={item.label === conciergeActiveLabel} compact={compact}
-                    count={item.notificationKey ? notificationCounts[item.notificationKey] ?? 0 : 0}
-                    onNavigate={() => { if (isMobileViewport) toggleSidebar(); }}
-                  /> : <SidebarItem
+                  {userType === "owner" && item.section && !isOwnerBottomItem ? <p className={styles.sectionLabel}>{item.section}</p> : null}
+                  <SidebarItem
                     item={item}
                     toggleSidebar={userType === "owner" ? () => { if (isMobileViewport) toggleSidebar(); } : toggleSidebar}
                     notificationCounts={notificationCounts}
-                    conciergeActive={userType === "concierge" ? item.label === conciergeActiveLabel : undefined}
                     ownerNavigation={userType === "owner" ? {
                       activePath: ownerActivePath,
                       open: openOwnerGroup === item.label,
                       onToggle: () => setOwnerGroup({ key: navigationKey, label: openOwnerGroup === item.label ? null : item.label }),
                     } : undefined}
-                  />}
+                  />
                 </div>
               );
             })

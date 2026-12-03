@@ -1,11 +1,44 @@
 type Entry = { label: string; path: string };
 
+export const CONCIERGE_GROUPS_KEY = "planetls-concierge-sidebar-groups";
+export const CONCIERGE_RAIL_KEY = "planetls-concierge-sidebar-rail";
+
+export function readConciergePreference(key: string) {
+  try { return window.localStorage.getItem(key); } catch { return null; }
+}
+
+export function saveConciergePreference(key: string, value: string) {
+  try { window.localStorage.setItem(key, value); } catch { /* Preferences are optional. */ }
+}
+
+export function parseConciergeGroups(value: string | null, sections: readonly string[]): string[] {
+  try {
+    const stored: unknown = JSON.parse(value ?? "[]");
+    return Array.isArray(stored) ? sections.filter(section => stored.includes(section)) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function groupConciergeNavigation<T extends Entry & { section?: string }>(items: readonly T[]) {
+  const groups: { section?: string; items: T[] }[] = [];
+  for (const item of items) {
+    if (item.section || groups.length === 0) groups.push({ section: item.section, items: [] });
+    groups[groups.length - 1].items.push(item);
+  }
+  return groups;
+}
+
 /** Une seule entrée courante, même lorsque deux liens partagent une destination. */
-export function getConciergeActiveLabel(items: Entry[], pathname: string, query: string) {
+export function getConciergeActiveLabel(items: Entry[], pathname: string, query: string, profileTabs?: readonly string[]) {
   const activePath = pathname === "/dashboard/concierge/interventions/new"
     ? "/dashboard/concierge/missions"
     : pathname;
   const params = new URLSearchParams(query);
+  const tab = params.get("tab");
+  if (activePath === "/dashboard/concierge/profile" && (!tab || (profileTabs && !profileTabs.includes(tab)))) {
+    params.set("tab", "overview");
+  }
   return items
     .map((item, index) => {
       const [base, search = ""] = item.path.split("?");

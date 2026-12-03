@@ -91,29 +91,31 @@ export const sidebarConfig: Record<UserType, SidebarItem[]> = {
   ],
 
   concierge: [
-    { section: "Tableau de bord", label: "Tableau de bord", path: "/dashboard/concierge", icon: DashboardGaugeIcon },
-    { section: "Mon activité", label: "Calendrier", path: "/dashboard/concierge/planning", icon: FiCalendar },
-    { label: "Logements", path: "/dashboard/concierge/logements", icon: DashboardHousesIcon },
-    { label: "Séjours", path: "/dashboard/concierge/sejours", icon: FiUsers },
-    { label: "Interventions", path: "/dashboard/concierge/missions", icon: FiClipboard },
+    { label: "Tableau de bord", path: "/dashboard/concierge", icon: DashboardGaugeIcon },
+    { section: "Opérations", label: "Planning", path: "/dashboard/concierge/planning", icon: FiCalendar },
+    { label: "Missions et interventions", path: "/dashboard/concierge/missions", icon: FiClipboard },
     { label: "Maintenance", path: "/dashboard/concierge/maintenance", icon: FiTool },
+    { label: "Voyageurs et séjours", path: "/dashboard/concierge/sejours", icon: FiUsers },
+    { label: "Logements", path: "/dashboard/concierge/logements", icon: DashboardHousesIcon },
 
-    { section: "Mon réseau", label: "Rechercher un propriétaire", path: "/dashboard/concierge/recherche", icon: FiSearch },
+    { section: "Relations et communication", label: "Contacts propriétaires", path: "/dashboard/concierge/contacts", icon: FiUsers },
+    { label: "Rechercher un propriétaire", path: "/dashboard/concierge/recherche", icon: FiSearch },
     {
       label: "Mes demandes",
       path: "/dashboard/concierge/demandes",
       icon: FiMessageSquare,
       notificationKey: "concierge-requests",
     },
-    { label: "Mes partenaires", path: "/dashboard/concierge/contacts", icon: FiUsers },
+    { label: "Messagerie", path: "/dashboard/concierge/messages", icon: FiMessageSquare },
 
-    { label: "Messages", path: "/dashboard/concierge/messages", icon: FiMessageSquare },
+    { section: "Services et partenaires", label: "Catalogue et packs de services", path: "/dashboard/concierge/services-packages", icon: FiBox },
 
-    { section: "Ma gestion", label: "Devis", path: "/dashboard/concierge/billing", icon: FiFileText },
-    { label: "Factures", path: "/dashboard/concierge/billing", icon: FiCreditCard },
-    { label: "Documents", path: "/dashboard/concierge/profile?tab=documents", icon: FiFileText },
+    { section: "Gestion de l’activité", label: "Documents", path: "/dashboard/concierge/profile?tab=documents", icon: FiFileText },
+    { label: "Devis et factures", path: "/dashboard/concierge/billing", icon: FiCreditCard },
+    { label: "Suivi financier", path: "/dashboard/concierge/finances/overview", icon: DashboardGaugeIcon },
 
-    { section: "Mon compte", label: "Paramètres", path: "/dashboard/concierge/settings", icon: FiSettings },
+    { section: "Compte et assistance", label: "Paramètres", path: "/dashboard/concierge/settings", icon: FiSettings },
+    { label: "Mon compte", path: "/dashboard/concierge/profile?tab=overview", icon: FiUser },
   ],
 
   provider: [

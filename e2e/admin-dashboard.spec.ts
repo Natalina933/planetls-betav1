@@ -18,6 +18,18 @@ test("admin dashboard remains readable across reference viewports", async ({ pag
   await loginAdmin(page);
   await page.goto("/dashboard/admin", { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("heading", { name: "Aujourd'hui sur PlanetLS", exact: true })).toBeVisible();
+  const sidebar = page.getByRole("complementary", { name: "Sidebar", exact: true, includeHidden: true });
+  const menu = page.getByRole("button", { name: "Ouvrir ou fermer le menu", exact: true });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(sidebar.getByRole("link", { name: "Vue plateforme", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(sidebar.getByRole("link", { name: "Utilisateurs", exact: true })).toHaveAttribute("href", "/dashboard/admin/utilisateurs");
+  await expect(sidebar.getByRole("link", { name: "Contrôle détaillé", exact: true })).toHaveAttribute("href", "/dashboard/admin/controle");
+  await expect(sidebar.locator('[aria-current="page"]')).toHaveCount(1);
+  await expect(menu).toHaveAttribute("aria-expanded", "true");
+  await menu.press("Enter");
+  await expect(menu).toHaveAttribute("aria-expanded", "false");
+  await menu.press("Enter");
+  await expect(menu).toHaveAttribute("aria-expanded", "true");
   await expect(page.getByRole("button", { name: "7 jours" })).toBeVisible();
   await expect(page.getByRole("button", { name: "30 jours" })).toHaveAttribute("data-active", "true");
   await expect(page.getByRole("button", { name: "90 jours" })).toBeVisible();

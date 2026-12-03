@@ -1,10 +1,25 @@
-import { test as base, expect } from "@playwright/test";
+import { test as base, expect, type Locator, type Page } from "@playwright/test";
 import { encode } from "next-auth/jwt";
 import sharp from "sharp";
 
 const test = base.extend<{ workspaceRole: "concierge" | "provider" }>({
   workspaceRole: ["concierge", { option: true }],
 });
+
+const sections = ["Opérations", "Relations et communication", "Services et partenaires", "Gestion de l’activité", "Compte et assistance"];
+const conciergePath = "/dashboard/concierge";
+const getSidebar = (page: Page) => page.getByRole("complementary", { name: "Sidebar", exact: true, includeHidden: true });
+const getMenuButton = (page: Page) => page.getByRole("button", { name: "Ouvrir ou fermer le menu", exact: true });
+const getGroup = (sidebar: Locator, name: string) => sidebar.getByRole("button", { name: new RegExp(`^${name}(?:$|\\s)`) });
+const getLink = (sidebar: Locator, name: string) => sidebar.getByRole("link", { name, exact: true });
+
+async function openGroups(sidebar: Locator) {
+  for (const section of sections) {
+    const group = getGroup(sidebar, section);
+    await expect(group).toBeVisible();
+    if (await group.getAttribute("aria-expanded") === "false") await group.click();
+  }
+}
 
 test("P2-06 : une lecture en échec ne produit ni compteurs ni état vide", async ({ page }) => {
   let unavailable = true;
@@ -42,7 +57,7 @@ test.beforeEach(async ({ context, workspaceRole }) => {
   });
 });
 
-test("concierge nocturne: open, compact, keyboard tooltip and mobile drawer", async ({ page }) => {
+test("Conciergerie Nocturne : volet, rail, infobulles et tiroir", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
   await page.setViewportSize({ width: 1366, height: 900 });
@@ -52,7 +67,8 @@ test("concierge nocturne: open, compact, keyboard tooltip and mobile drawer", as
   await page.getByRole("button", { name: "Sélectionner thème Mucha Nocturne", exact: true }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "mucha-dark");
   const sidebar = page.getByRole("complementary", { name: "Sidebar", exact: true, includeHidden: true });
-  await expect(sidebar.locator("nav a")).toHaveCount(14);
+  await openGroups(sidebar);
+  await expect(sidebar.locator("nav a")).toHaveCount(16);
   await expect(sidebar).toHaveCSS("width", "260px");
   await expect(page.locator(".dashboard-main")).toHaveCSS("margin-left", "260px");
   await expect(sidebar.locator("nav a[aria-current='page']")).toHaveCount(1);
@@ -68,7 +84,7 @@ test("concierge nocturne: open, compact, keyboard tooltip and mobile drawer", as
   const fullPage = await page.screenshot({ style: "nextjs-portal { visibility: hidden !important; }", path: "test-results/concierge-sidebar/open-full.png", fullPage: true });
   const belowViewport = await sharp(fullPage).extract({ left: 100, top: 950, width: 1, height: 1 }).removeAlpha().raw().toBuffer();
   expect([...belowViewport]).toEqual([24, 38, 63]);
-  const calendar = sidebar.getByRole("link", { name: "Calendrier", exact: true });
+  const calendar = getLink(sidebar, "Planning");
   await expect(calendar).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   const frieze = sidebar.locator('svg[viewBox="0 0 24 800"]');
   const decorBox = (await frieze.boundingBox())!;
@@ -96,9 +112,12 @@ test("concierge nocturne: open, compact, keyboard tooltip and mobile drawer", as
   await expect(sidebar).toHaveCSS("width", "72px");
   await expect(muse).toBeHidden();
   await expect(page.locator(".dashboard-main")).toHaveCSS("margin-left", "72px");
-  const messages = sidebar.getByRole("link", { name: "Messages", exact: true });
+  const messages = getLink(sidebar, "Messagerie");
+  await messages.hover();
+  await expect(page.getByRole("tooltip")).toHaveText("Messagerie");
+  await sidebar.getByRole("button", { name: "Déployer la sidebar" }).hover();
   await messages.focus();
-  await expect(page.getByRole("tooltip")).toHaveText("Messages");
+  await expect(page.getByRole("tooltip")).toHaveText("Messagerie");
   await page.keyboard.press("Escape");
   await expect(page.getByRole("tooltip")).toHaveCount(0);
   await page.screenshot({ style: "nextjs-portal { visibility: hidden !important; }", path: "test-results/concierge-sidebar/compact.png" });
@@ -118,27 +137,37 @@ test("concierge nocturne: open, compact, keyboard tooltip and mobile drawer", as
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(sidebar).toHaveAttribute("inert", "");
   await expect(page.locator(".dashboard-main")).toHaveCSS("margin-left", "0px");
-  await page.getByRole("button", { name: "Ouvrir ou fermer le menu" }).click();
+  const menuButton = getMenuButton(page);
+  await menuButton.press("Enter");
   await expect(sidebar).not.toHaveAttribute("inert");
   await expect(sidebar).toHaveCSS("transform", "matrix(1, 0, 0, 1, 0, 0)");
   await expect(muse).toBeVisible();
   await expect(page.locator("body")).toHaveCSS("overflow", "hidden");
   const closeButton = sidebar.getByRole("button", { name: "Fermer la sidebar", exact: true });
-  await closeButton.click({ trial: true });
+  await expect(closeButton).toBeFocused();
   await scrollBody.evaluate(el => { el.scrollTop = 0; });
   await page.screenshot({ style: "nextjs-portal { visibility: hidden !important; }", path: "test-results/concierge-sidebar/mobile.png" });
   await page.keyboard.press("Escape");
   await expect(sidebar).toHaveAttribute("inert", "");
+  await expect(menuButton).toBeFocused();
+  await expect(getLink(sidebar, "Planning")).toHaveCount(0);
   await expect(page.locator("body")).not.toHaveCSS("overflow", "hidden");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   expect(errors).toEqual([]);
-  for (const [width, height] of [[1440, 900], [1055, 900], [1055, 700], [390, 844], [357, 600]]) {
+  const breakpoint = await page.locator(".dashboard-main").evaluate(element =>
+    Number.parseFloat(getComputedStyle(element).getPropertyValue("--ds-breakpoint-dashboard-nav")));
+  expect(Number.isFinite(breakpoint)).toBe(true);
+  for (const [width, height] of [[1440, 900], [breakpoint + 1, 900], [breakpoint - 1, 900], [768, 900], [390, 844]]) {
     await page.setViewportSize({ width, height });
-    if (width <= 900 && await sidebar.getAttribute("inert") !== null) {
-      await page.getByRole("button", { name: "Ouvrir ou fermer le menu" }).click();
+    if (width <= breakpoint) {
+      await expect(page.locator(".dashboard-main")).toHaveCSS("margin-left", "0px");
+      if (width === breakpoint - 1) {
+        await expect(sidebar).toHaveAttribute("inert", "");
+        await menuButton.press("Enter");
+      }
     }
     await expect(sidebar).not.toHaveAttribute("inert");
-    await expect(sidebar.locator("nav a")).toHaveCount(14);
+    await expect(sidebar.locator("nav a")).toHaveCount(16);
     await scrollBody.evaluate(el => { el.scrollTop = 0; });
     const logoTop = (await sidebar.getByAltText("PlanetLS").boundingBox())!.y;
     await sidebar.locator("nav a").last().evaluate(el => (el as HTMLElement).blur());
@@ -162,12 +191,165 @@ test("concierge nocturne: open, compact, keyboard tooltip and mobile drawer", as
   for (const label of ["Mode clair", "Sepia 1900", "Art Deco"]) {
     await page.getByRole("button", { name: "Changer de thème", exact: true }).click();
     await page.getByRole("button", { name: `Sélectionner thème ${label}`, exact: true }).click();
-    await expect(sidebar.locator("nav a")).toHaveCount(14);
+    await expect(sidebar.locator("nav a")).toHaveCount(16);
     await expect(sidebar.locator('img[src*="lunaire"]')).toHaveCount(0);
     await page.screenshot({ style: "nextjs-portal { visibility: hidden !important; }", path: `test-results/concierge-sidebar/theme-${label.replaceAll(" ", "-")}.png` });
     await sidebar.getByRole("button", { name: "Fermer la sidebar", exact: true }).click();
-    await expect(page.locator(".dashboard-main")).toHaveCSS("margin-left", "0px");
+    await expect(page.locator(".dashboard-main")).toHaveCSS("margin-left", "72px");
     await page.getByRole("button", { name: "Ouvrir ou fermer le menu" }).click();
+  }
+});
+
+test("01C : arborescence, préférences et onglets du profil", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(conciergePath);
+  const sidebar = getSidebar(page);
+  const operations = getGroup(sidebar, "Opérations");
+  const services = getGroup(sidebar, "Services et partenaires");
+  const account = getGroup(sidebar, "Compte et assistance");
+  const management = getGroup(sidebar, "Gestion de l’activité");
+  await expect(sidebar.locator("nav button[aria-controls] > span:first-child")).toHaveText(sections);
+  expect(await sidebar.locator("nav a").evaluateAll(links => links.map(link => link.getAttribute("href")))).toEqual([
+    "", "/planning", "/missions", "/maintenance", "/sejours", "/logements",
+    "/contacts", "/recherche", "/demandes", "/messages", "/services-packages",
+    "/profile?tab=documents", "/billing", "/finances/overview", "/settings", "/profile?tab=overview",
+  ].map(path => conciergePath + path));
+  await expect(sidebar.locator('a[href$="/billing"]')).toHaveCount(1);
+  await expect(sidebar.locator('a[aria-current="page"]')).toHaveText("Tableau de bord");
+
+  await operations.press("Enter");
+  await expect(operations).toBeFocused();
+  await expect(operations).toHaveCSS("outline-style", "solid");
+  await expect(operations).toHaveAttribute("aria-expanded", "true");
+  const controls = await operations.getAttribute("aria-controls");
+  expect(controls).toBeTruthy();
+  const controlledGroup = sidebar.locator(`[id="${controls}"]`);
+  await expect(getLink(controlledGroup, "Planning")).toBeVisible();
+  await services.press("Space");
+  await expect(services).toHaveAttribute("aria-expanded", "true");
+  await operations.press("Enter");
+  await expect(controlledGroup).toBeHidden();
+  await expect(services).toHaveAttribute("aria-expanded", "true");
+  await page.reload();
+  await expect(operations).toHaveAttribute("aria-expanded", "false");
+  await expect(services).toHaveAttribute("aria-expanded", "true");
+
+  const catalogue = getLink(sidebar, "Catalogue et packs de services");
+  await catalogue.click();
+  await expect(page).toHaveURL(/\/services-packages$/);
+  await expect(catalogue).toHaveAttribute("aria-current", "page");
+  await management.click();
+  const financial = getLink(sidebar, "Suivi financier");
+  await financial.click();
+  await expect(page).toHaveURL(/\/finances\/overview$/);
+  await expect(financial).toHaveAttribute("aria-current", "page");
+  await expect(services).toHaveAttribute("aria-expanded", "true");
+
+  await account.click();
+  const profile = getLink(sidebar, "Mon compte");
+  const documents = getLink(sidebar, "Documents");
+  await profile.click();
+  await expect(page).toHaveURL(/\/profile\?tab=overview$/);
+  await expect(sidebar.locator('a[aria-current="page"]')).toHaveText("Mon compte");
+  await documents.click();
+  await expect(page).toHaveURL(/\/profile\?tab=documents$/);
+  await expect(sidebar.locator('a[aria-current="page"]')).toHaveText("Documents");
+  await page.goto(`${conciergePath}/profile`);
+  await expect(sidebar.locator('a[aria-current="page"]')).toHaveText("Mon compte");
+  await page.goto(`${conciergePath}/interventions/new`);
+  await expect(operations).toHaveAttribute("aria-expanded", "true");
+  await expect(sidebar.locator('a[aria-current="page"]')).toHaveText("Missions et interventions");
+
+  await sidebar.getByRole("button", { name: "Fermer la sidebar", exact: true }).click();
+  await page.reload();
+  await expect(sidebar).toHaveAttribute("data-compact", "");
+  await expect(sidebar).toHaveCSS("width", "72px");
+  await expect(getLink(sidebar, "Planning")).toBeVisible();
+  await sidebar.getByRole("button", { name: "Déployer la sidebar", exact: true }).click();
+  await page.reload();
+  await expect(operations).toBeVisible();
+  await expect(services).toHaveAttribute("aria-expanded", "true");
+});
+
+test("01C : tiroir et raccourcis mobiles en thème clair", async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(conciergePath);
+  const sidebar = getSidebar(page);
+  const menu = getMenuButton(page);
+  await page.getByRole("button", { name: "Changer de thème", exact: true }).click();
+  await page.getByRole("button", { name: "Sélectionner thème Mode clair", exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  for (const width of [390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    if (width < 1440) {
+      await expect(sidebar).toHaveAttribute("inert", "");
+      await menu.press("Enter");
+      await expect(sidebar.getByRole("button", { name: "Fermer la sidebar", exact: true })).toBeFocused();
+    }
+    await expect(sidebar).not.toHaveAttribute("inert");
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath(`clair-${width}.png`) });
+    if (width < 1440) {
+      await page.keyboard.press("Escape");
+      await expect(menu).toBeFocused();
+      await expect(sidebar).toHaveAttribute("inert", "");
+    }
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  const dock = page.getByRole("navigation", { name: "Navigation mobile terrain", exact: true });
+  for (const [label, path] of [["Planning", "/planning"], ["Missions", "/missions"], ["Messages", "/messages"], ["Accueil", ""]]) {
+    const shortcut = dock.getByRole("button", { name: label, exact: true });
+    await shortcut.click();
+    await expect(page).toHaveURL(conciergePath + path);
+    await expect(shortcut).toHaveAttribute("aria-current", "page");
+    await expect(sidebar).toHaveAttribute("inert", "");
+  }
+});
+
+test("01C : compteur des demandes, cadence et requête lente", async ({ page }) => {
+  const now = new Date();
+  await page.clock.install({ time: now });
+  await page.clock.pauseAt(new Date(now.getTime() + 1000));
+  const sidebarPoll = (url: URL) => url.pathname === "/api/service-requests"
+    && url.searchParams.get("view") === "concierge" && url.searchParams.get("limit") === "30";
+  let requests = 0;
+  let releaseFirst!: () => void;
+  const firstHeld = new Promise<void>(resolve => { releaseFirst = resolve; });
+  await page.route(sidebarPoll, async route => {
+    requests++;
+    if (requests === 1) await firstHeld;
+    await route.fulfill({ json: { items: [{ id: "request-test", recipient_status: "sent" }] } });
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  try {
+    await page.goto(conciergePath);
+    const sidebar = getSidebar(page);
+    const relations = getGroup(sidebar, "Relations et communication");
+    await expect(relations).toBeVisible();
+    await expect.poll(async () => {
+      await page.clock.runFor(1);
+      return requests;
+    }).toBe(1);
+    await page.clock.runFor(60_000);
+    expect(requests).toBe(1);
+    releaseFirst();
+    await expect(relations).toHaveAccessibleName(/1 demandes/);
+
+    const apiRequests: string[] = [];
+    page.on("request", request => {
+      if (new URL(request.url()).pathname.startsWith("/api/")) apiRequests.push(request.url());
+    });
+    await relations.press("Enter");
+    await expect(sidebar.getByRole("link", { name: /^Mes demandes/ })).toHaveAccessibleName(/1 notification/);
+    await relations.press("Enter");
+    await expect(relations).toHaveAttribute("aria-expanded", "false");
+    expect(apiRequests).toEqual([]);
+    await page.clock.runFor(29_000);
+    expect(requests).toBe(1);
+    await page.clock.runFor(1000);
+    await expect.poll(() => requests).toBe(2);
+  } finally {
+    releaseFirst();
   }
 });
 
@@ -203,7 +385,7 @@ test("P2-03 : accès direct à la tournée et retour au planning ordinaire", asy
   await expect(itinerary).toBeVisible();
   await page.goForward();
   await expect(tour).toHaveAttribute("open", "");
-  await page.getByRole("complementary", { name: "Sidebar", exact: true }).getByRole("link", { name: "Calendrier" }).click();
+  await getLink(getSidebar(page), "Planning").click();
   await expect(page).toHaveURL(/\/planning$/);
   await expect(tour).not.toHaveAttribute("open", "");
 });
@@ -253,7 +435,7 @@ test("P2-03 C : navigation Interventions et Maintenance", async ({ page }) => {
   await page.goto("/dashboard/concierge/interventions/new");
 
   const sidebar = page.getByRole("complementary", { name: "Sidebar", exact: true, includeHidden: true });
-  const interventions = sidebar.getByRole("link", { name: "Interventions", exact: true });
+  const interventions = getLink(sidebar, "Missions et interventions");
   const maintenance = sidebar.getByRole("link", { name: "Maintenance", exact: true });
   await expect(interventions).toHaveAttribute("aria-current", "page");
   await expect(interventions).toHaveAttribute("href", "/dashboard/concierge/missions");
@@ -273,7 +455,7 @@ test("P2-03 C : navigation Interventions et Maintenance", async ({ page }) => {
   await page.getByRole("button", { name: "Sélectionner thème Mucha Nocturne", exact: true }).click();
   await sidebar.getByRole("button", { name: "Fermer la sidebar", exact: true }).click();
   await interventions.focus();
-  await expect(page.getByRole("tooltip")).toHaveText("Interventions");
+  await expect(page.getByRole("tooltip")).toHaveText("Missions et interventions");
   await page.keyboard.press("Enter");
   await expect(interventions).toHaveAttribute("aria-current", "page");
 

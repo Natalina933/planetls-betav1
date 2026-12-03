@@ -952,12 +952,15 @@ body.dark {
   gap: var(--ds-space-2);
 }
 
-/* Socle de la sidebar concierge nocturne : palette et géométrie. */
-[data-theme="mucha-dark"] .dashboard-root[data-concierge-dashboard] {
-  --ds-layout-sidebar: 260px;
+.dashboard-root[data-concierge-dashboard] {
   @media (min-width: (map.get(var.$breakpoints, dashboard-nav) + 1px)) {
     .dashboard-main.no-sidebar { margin-left: 72px; }
   }
+}
+
+/* Socle de la sidebar concierge nocturne : palette et géométrie. */
+[data-theme="mucha-dark"] .dashboard-root[data-concierge-dashboard] {
+  --ds-layout-sidebar: 260px;
   @media (prefers-reduced-motion: reduce) {
     .dashboard-main { transition: none; }
   }

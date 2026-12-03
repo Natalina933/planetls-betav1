@@ -1206,23 +1206,6 @@ $admin-accent-soft: #e3e8f2;
         border: 0;
         padding: var(--ds-space-1);
     }
-    @media (min-width: (map.get($breakpoints, dashboard-nav) + 1px)) {
-        &.closed {
-            width: 72px;
-            transform: none;
-            .header { padding: var(--ds-space-2); flex-direction: column; gap: 0; }
-            .conciergeFrieze { display: none; }
-            .ownerBrand { min-height: 32px; flex: none; width: 48px; }
-            .ownerBrandLogo { width: 48px; }
-            .nav { padding-inline: 8px; scrollbar-gutter: auto; }
-            .sectionLabel { font-size: 0; height: 8px; margin: 8px 4px; padding: 0; }
-            .conciergeSeparator { display: none; }
-            .link { width: 44px; justify-content: center; padding: 8px; }
-            .conciergeLinkLabel { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-            .itemBadge { position: absolute; top: 0; right: 0; min-width: 17px; height: 17px; font-size: .6rem; }
-            .conciergeSidebarBottom { display: none; }
-        }
-    }
     @media (max-width: map.get($breakpoints, dashboard-nav)) {
         width: min(270px, calc(100vw - 44px));
     }
@@ -1230,6 +1213,50 @@ $admin-accent-soft: #e3e8f2;
         &, .link, .closeBtn { transition: none; }
     }
 }
+.conciergeGroupToggle {
+    display: flex;
+    align-items: center;
+    gap: var(--ds-space-2);
+    width: 100%;
+    padding: var(--ds-space-2);
+    border: 0;
+    border-radius: var(--ds-radius-control);
+    background: transparent;
+    color: var(--concierge-nav-text, var(--ds-color-text-primary));
+    font: inherit;
+    font-weight: 600;
+    text-align: start;
+    cursor: pointer;
+
+    &[hidden] { display: none; }
+    &:hover, &[data-active] { background: var(--concierge-nav-hover, var(--ds-color-primary-soft)); }
+    &:focus-visible { outline: var(--ds-focus-outline); outline-offset: -2px; }
+    svg { flex: none; margin-inline-start: auto; }
+}
+
+.conciergeGroupBadge {
+    flex: none;
+    padding-inline: var(--ds-space-1);
+    border-radius: var(--ds-radius-control);
+    background: var(--ds-color-primary-soft);
+    color: var(--ds-color-text-primary);
+}
+
+@media (min-width: (map.get($breakpoints, dashboard-nav) + 1px)) {
+    .conciergeTheme.closed[data-compact] {
+        width: 72px;
+        transform: none;
+        .header { padding: var(--ds-space-2); flex-direction: column; gap: 0; }
+        .ownerBrand { min-height: 32px; flex: none; width: 48px; }
+        .ownerBrandLogo { width: 48px; }
+        .nav { padding-inline: 8px; scrollbar-gutter: auto; }
+        .link { position: relative; width: 44px; justify-content: center; padding: 8px; }
+        .conciergeLinkLabel { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+        .itemBadge { position: absolute; top: 0; right: 0; min-width: 17px; height: 17px; font-size: .6rem; }
+        .conciergeSidebarBottom, .conciergeFrieze { display: none; }
+    }
+}
+
 .conciergeSeparator { display: block; width: 100%; height: 24px; margin-top: 4px; color: var(--concierge-nav-gold); }
 .conciergeFrieze { position: absolute; inset: 0 auto 0 1px; width: 22px; height: 100%; color: var(--concierge-nav-gold); opacity: .85; }
 .conciergeCorner { position: absolute; right: 2px; bottom: 2px; width: 28px; height: 28px; opacity: .65; }

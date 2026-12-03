@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
 import {
@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 
 import Sidebar from "@/app/components/dashboard/Sidebar/Sidebar";
+import { CONCIERGE_RAIL_KEY, readConciergePreference, saveConciergePreference } from "@/app/components/dashboard/Sidebar/conciergeNavigation";
 import Navbar from "@/app/components/dashboard/navbar/DashboardNavbar";
 import { DashboardMobileExperience } from "@/app/components/dashboard/mobile/DashboardMobileExperience";
 import { useCurrentUser } from "@/app/components/hooks/useCurrentUser";
@@ -336,8 +337,9 @@ export default function DashboardLayout({
       `(min-width: ${breakpoint + 1}px)`,
     );
 
-    const syncSidebar = () =>
-      setIsSidebarOpen(desktopQuery.matches);
+    const syncSidebar = () => setIsSidebarOpen(
+      desktopQuery.matches && (!isConciergePage || readConciergePreference(CONCIERGE_RAIL_KEY) !== "true"),
+    );
 
     syncSidebar();
 
@@ -345,7 +347,15 @@ export default function DashboardLayout({
 
     return () =>
       desktopQuery.removeEventListener("change", syncSidebar);
-  }, []);
+  }, [isConciergePage]);
+
+  const toggleSidebar = useCallback(() => {
+    if (isConciergePage && window.matchMedia(`(min-width: ${sidebarBreakpoint + 1}px)`).matches) {
+      saveConciergePreference(CONCIERGE_RAIL_KEY, String(isSidebarOpen));
+    }
+    setIsSidebarOpen(current => !current);
+  }, [isConciergePage, isSidebarOpen, sidebarBreakpoint]);
+  const closeConciergeDrawer = useCallback(() => setIsSidebarOpen(false), []);
 
   useEffect(() => {
     if (!showHeaderBandeau) return;
@@ -389,9 +399,8 @@ export default function DashboardLayout({
           conciergeBranding={Boolean(isConciergePage)}
           mobileBreakpoint={sidebarBreakpoint}
           isOpen={isSidebarOpen}
-          toggleSidebar={() =>
-            setIsSidebarOpen((current) => !current)
-          }
+          toggleSidebar={toggleSidebar}
+          closeConciergeDrawer={closeConciergeDrawer}
         />
       </Suspense>
 
@@ -403,9 +412,7 @@ export default function DashboardLayout({
       >
         <Navbar
           isSidebarOpen={isSidebarOpen}
-          toggleSidebar={() =>
-            setIsSidebarOpen((current) => !current)
-          }
+          toggleSidebar={toggleSidebar}
         />
 
         {showHeaderBandeau ? (
