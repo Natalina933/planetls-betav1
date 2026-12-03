@@ -67,6 +67,14 @@ export function getAdminMfaRuntime() {
         expiresAt: Math.floor(Date.parse(data.expires_at) / 1000), revoked: data.revoked_at !== null,
       } : null;
     },
+    isAppSessionOpen: (appSessionId) => rpcFlag("admin_mfa_is_app_session_open", {
+      p_app_session_id: appSessionId,
+    }),
+    async markSessionClosed(identity) {
+      if (!(await rpcFlag("admin_mfa_mark_session_closed", {
+        p_principal_id: identity.principalId, p_app_session_id: identity.appSessionId,
+      }))) throw new Error("Fermeture de session MFA non confirmée.");
+    },
     async revokeGrant(identity) {
       if (!(await rpcFlag("admin_mfa_close_session", {
         p_principal_id: identity.principalId, p_app_session_id: identity.appSessionId,

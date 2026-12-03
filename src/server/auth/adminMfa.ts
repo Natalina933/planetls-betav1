@@ -29,6 +29,8 @@ type Dependencies = {
   // was consumed, including when the existing grant has been revoked.
   insertGrant: (grant: AdminMfaGrant) => Promise<boolean>;
   readGrant: (appSessionId: string) => Promise<AdminMfaGrant | null>;
+  isAppSessionOpen: (appSessionId: string) => Promise<boolean>;
+  markSessionClosed: (identity: AdminMfaIdentity) => Promise<void>;
   revokeGrant: (identity: AdminMfaIdentity) => Promise<void>;
 };
 
@@ -87,7 +89,8 @@ export function createAdminMfaAuthorizer(deps: Dependencies) {
           row.appSessionId !== identity.appSessionId || !SESSION_ID.test(row.supabaseSessionId) ||
           !Number.isSafeInteger(row.expiresAt) || row.expiresAt <= deps.now() ||
           !(await deps.hasCurrentAdminRights(identity.principalId)) ||
-          !(await deps.isSupabaseSessionActive(identity.principalId, row.supabaseSessionId))) {
+          !(await deps.isSupabaseSessionActive(identity.principalId, row.supabaseSessionId)) ||
+          !(await deps.isAppSessionOpen(identity.appSessionId))) {
         return { ok: false, status: 403 };
       }
       return row.expiresAt > deps.now() ? { ok: true } : { ok: false, status: 403 };
@@ -99,6 +102,7 @@ export function createAdminMfaAuthorizer(deps: Dependencies) {
   async function revoke(identity: AdminMfaIdentity | null): Promise<Decision> {
     if (!isIdentity(identity)) return { ok: false, status: 401 };
     try {
+      await deps.markSessionClosed(identity);
       await deps.revokeGrant(identity);
       return { ok: true };
     } catch {

@@ -32,8 +32,11 @@ const validClaims = {
   amr: [{ method: "totp", timestamp: time - 1 }],
 };
 
-function fixture() {
-  const state = { now: time, rights: true, active: true, unavailable: false, grant: null as AdminMfaGrant | null };
+function fixture(overrides: Partial<Parameters<typeof createAdminMfaAuthorizer>[0]> = {}) {
+  const state = {
+    now: time, rights: true, active: true, unavailable: false,
+    grant: null as AdminMfaGrant | null, closed: new Set<string>(),
+  };
   const auth = createAdminMfaAuthorizer({
     issuer,
     now: () => state.now,
@@ -49,16 +52,21 @@ function fixture() {
     hasCurrentAdminRights: async () => state.rights,
     isSupabaseSessionActive: async () => state.active,
     async insertGrant(grant) {
-      if (state.grant) return false;
+      if (state.grant || state.closed.has(grant.appSessionId)) return false;
       state.grant = grant;
       return true;
     },
     readGrant: async () => state.grant,
+    isAppSessionOpen: async session => !state.closed.has(session),
+    async markSessionClosed(requested) {
+      state.closed.add(requested.appSessionId);
+    },
     async revokeGrant(requested) {
       if (state.grant?.principalId === requested.principalId && state.grant.appSessionId === requested.appSessionId) {
         state.grant = { ...state.grant, revoked: true };
       }
     },
+    ...overrides,
   });
   return { auth, state };
 }
@@ -113,12 +121,123 @@ test("révocation du privilège, des droits ou de la session et expiration", asy
   assert.deepEqual(await auth.issue(identity, proof), denied);
 });
 
+test("un grant révoqué reste refusé après réattribution du rôle administrateur", async () => {
+  const { auth, state } = fixture();
+  assert.deepEqual(await auth.issue(identity, proof), { ok: true });
+  assert.deepEqual(await auth.check(identity), { ok: true });
+  state.rights = false;
+  assert.deepEqual(await auth.check(identity), denied);
+  // Simule la révocation enregistrée lors du changement de rôle.
+  assert.deepEqual(await auth.revoke(identity), { ok: true });
+  state.rights = true;
+  assert.deepEqual(await auth.check(identity), denied);
+  assert.deepEqual(await auth.issue(identity, proof), denied);
+});
+
+test("la fermeture d’une session active isole trois grants entre deux principaux", async () => {
+  const second = { principalId, appSessionId: otherId };
+  const third = {
+    principalId: otherId,
+    appSessionId: "55555555-5555-4555-8555-555555555555",
+  };
+  const grants = new Map<string, AdminMfaGrant>();
+  const sessions = [supabaseSessionId, otherId, third.appSessionId];
+  for (const [index, owner] of [identity, second, third].entries()) {
+    grants.set(owner.appSessionId, { ...owner, supabaseSessionId: sessions[index], expiresAt: time + 900, revoked: false });
+  }
+  const { auth } = fixture({
+    readGrant: async sessionId => grants.get(sessionId) ?? null,
+    async revokeGrant(requested) {
+      const grant = grants.get(requested.appSessionId);
+      assert.equal(grant?.principalId, requested.principalId);
+      if (grant) grants.set(grant.appSessionId, { ...grant, revoked: true });
+    },
+  });
+  const ok = { ok: true };
+  assert.deepEqual(await Promise.all([identity, second, third].map(session => auth.check(session))), [ok, ok, ok]);
+  // Le registre renvoie le grant de la première session à une autre session du même compte.
+  const firstGrant = grants.get(appSessionId)!;
+  const secondGrant = grants.get(second.appSessionId)!;
+  grants.set(second.appSessionId, firstGrant);
+  assert.deepEqual(await auth.check(second), denied);
+  grants.set(second.appSessionId, secondGrant);
+  assert.deepEqual(await auth.check({ ...third, principalId }), denied);
+  assert.deepEqual(await auth.check({ ...second, principalId: otherId }), denied);
+  assert.deepEqual(await auth.revoke(identity), ok);
+  assert.deepEqual(await Promise.all([identity, second, third].map(session => auth.check(session))), [denied, ok, ok]);
+});
+
 test("challenge expiré et panne du fournisseur restent distincts", async () => {
   const { auth, state } = fixture();
   assert.deepEqual(await auth.issue(identity, { ...proof, challengeStartedAt: time - 300 }), denied);
   state.unavailable = true;
   assert.deepEqual(await auth.issue(identity, proof), { ok: false, status: 503 });
   assert.deepEqual(await auth.check(identity), denied);
+});
+
+test("une intention non confirmée empêche le nettoyage et une réponse perdue permet un réessai", async () => {
+  let markFailure: "before-write" | "after-write" | null = "before-write";
+  let readFails = false;
+  let cleanupCalls = 0;
+  const unavailable = { ok: false, status: 503 };
+  const { auth, state } = fixture({
+    async markSessionClosed(requested) {
+      if (markFailure === "before-write") throw new Error("Écriture indisponible");
+      state.closed.add(requested.appSessionId);
+      if (markFailure === "after-write") throw new Error("Réponse RPC perdue");
+    },
+    async isAppSessionOpen(session) {
+      if (readFails) throw new Error("État de fermeture illisible");
+      return !state.closed.has(session);
+    },
+    async revokeGrant() {
+      cleanupCalls++;
+    },
+  });
+  assert.deepEqual(await auth.issue(identity, proof), { ok: true });
+  assert.deepEqual(await auth.revoke(identity), unavailable);
+  assert.equal(cleanupCalls, 0);
+  readFails = true;
+  assert.deepEqual(await auth.check(identity), unavailable);
+  readFails = false;
+  assert.deepEqual(await auth.check(identity), { ok: true }, "Aucune fermeture persistée avant le retour du registre");
+
+  markFailure = "after-write";
+  assert.deepEqual(await auth.revoke(identity), unavailable);
+  assert.equal(cleanupCalls, 0);
+  assert.deepEqual(await auth.check(identity), denied);
+  markFailure = null;
+  assert.deepEqual(await auth.revoke(identity), { ok: true });
+  assert.deepEqual(await auth.revoke(identity), { ok: true });
+  assert.equal(cleanupCalls, 2);
+  assert.deepEqual(await auth.check(identity), denied);
+});
+
+test("un contrôle suspendu refuse le grant si la fermeture est enregistrée entre-temps", async () => {
+  let checking = false;
+  let notifyCheck!: () => void;
+  const checkStarted = new Promise<void>(resolve => { notifyCheck = resolve; });
+  let resumeCheck!: () => void;
+  const pendingCheck = new Promise<void>(resolve => { resumeCheck = resolve; });
+  const { auth } = fixture({
+    async isSupabaseSessionActive() {
+      if (checking) {
+        notifyCheck();
+        await pendingCheck;
+      }
+      return true;
+    },
+    async revokeGrant() {
+      throw new Error("Nettoyage indisponible");
+    },
+  });
+  assert.deepEqual(await auth.issue(identity, proof), { ok: true });
+  checking = true;
+  const decision = auth.check(identity);
+  await checkStarted;
+  assert.deepEqual(await auth.revoke(identity), { ok: false, status: 503 });
+  resumeCheck();
+  assert.deepEqual(await decision, denied);
 });
 
 test("le SDK installé valide une signature synthétique et refuse un JWT altéré", async (t) => {
@@ -166,8 +285,11 @@ test("la fermeture bloque une émission en cours et préserve les autres session
       return true;
     },
     readGrant: async session => grants.get(session) ?? null,
-    async revokeGrant(requested) {
+    isAppSessionOpen: async session => !closed.has(session),
+    async markSessionClosed(requested) {
       closed.add(requested.appSessionId);
+    },
+    async revokeGrant(requested) {
       const grant = grants.get(requested.appSessionId);
       if (grant) {
         grants.set(requested.appSessionId, { ...grant, revoked: true });
@@ -207,6 +329,24 @@ test("Auth.js ne transmet pas les cookies de déconnexion pendant une panne du r
   const closeStarted = new Promise<void>(resolve => { enteredClose = resolve; });
   let allowClose!: () => void;
   const pendingClose = new Promise<void>(resolve => { allowClose = resolve; });
+  const { auth: authorizer, state } = fixture({
+    async readGrant() {
+      if (unavailable) throw new Error("Registre indisponible");
+      return state.grant;
+    },
+    async revokeGrant(requested) {
+      revoked.push(requested.appSessionId);
+      if (requested.appSessionId === appSessionId && unavailable) {
+        enteredClose();
+        await pendingClose;
+        throw new Error("Registre indisponible");
+      }
+      if (state.grant?.principalId === requested.principalId && state.grant.appSessionId === requested.appSessionId) {
+        state.grant = { ...state.grant, revoked: true };
+      }
+    },
+  });
+  assert.deepEqual(await authorizer.issue(identity, proof), { ok: true });
   const exports = {} as { handlers: Record<"GET" | "POST", (request: Request) => Promise<Response>> };
   new Function("require", "exports", "process", source)((name: string) => {
     if (name === "next-auth") return (config: Parameters<typeof Auth>[1]) => {
@@ -218,17 +358,7 @@ test("Auth.js ne transmet pas les cookies de déconnexion pendant une panne du r
     if (name.startsWith("next-auth/providers/")) return () => ({});
     if (name === "@supabase/supabase-js") return { createClient: () => ({}) };
     if (name === "@/app/utils/roles" || name === "@/server/logging/authDebug") return {};
-    if (name === "./adminMfaRuntime") return { getAdminMfaRuntime: () => ({ authorizer: {
-      async revoke(identity: { appSessionId: string }) {
-        revoked.push(identity.appSessionId);
-        if (identity.appSessionId === appSessionId && unavailable) {
-          enteredClose();
-          await pendingClose;
-          return { ok: false, status: 503 };
-        }
-        return { ok: true };
-      },
-    } }) };
+    if (name === "./adminMfaRuntime") return { getAdminMfaRuntime: () => ({ authorizer }) };
     return nativeRequire(name);
   }, exports, { env });
   const csrf = await exports.handlers.GET(new NextRequest(origin + "/api/auth/csrf"));
@@ -267,10 +397,14 @@ test("Auth.js ne transmet pas les cookies de déconnexion pendant une panne du r
   assert.match(nativeFailure.headers.get("content-type") ?? "", /text\/html/);
   assert.deepEqual(nativeFailure.headers.getSetCookie(), []);
 
+  assert.deepEqual(await authorizer.check(identity), { ok: false, status: 503 });
   unavailable = false;
+  assert.equal(state.grant?.revoked, false);
+  assert.deepEqual(await authorizer.check(identity), denied);
   const retried = await signOut(appSessionId, csrfToken);
   assert.equal(retried.status, 200);
   assert.ok(retried.headers.getSetCookie().some(value => value.startsWith(cookieName + "=;")));
+  assert.deepEqual(await authorizer.check(identity), denied);
 
   env.PLANETLS_ADMIN_MFA = "";
   const previousCalls = revoked.length;

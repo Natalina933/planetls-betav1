@@ -190,6 +190,28 @@ test("pilote MFA : dix méthodes Administration refusent une session ancienne av
   assert.equal(f.calls.mfa.length, 0);
 });
 
+test("pilote MFA : le garde refuse une session qui expire pendant la vérification", async (t) => {
+  const expiresAt = 1796112000;
+  const clock = t.mock.method(Date, "now", () => (expiresAt - 1) * 1000);
+  const f = fixture({
+    mfa: "valid",
+    token: { id: ID, role: "admin", planetlsSessionId: OTHER, planetlsSessionExpiresAt: expiresAt },
+    mfaProvider: { authorizer: {
+      async check(identity: unknown) {
+        assert.deepEqual(identity, { principalId: ID, appSessionId: OTHER });
+        await Promise.resolve();
+        clock.mock.mockImplementation(() => expiresAt * 1000);
+        return { ok: true };
+      },
+    } },
+  });
+  const handler = f.execute("app/api/admin/prompt-library/route.ts").GET;
+  const response = await handler(f.request());
+  assert.equal(response.status, 403);
+  assert.equal((await response.json()).code, "MFA_REQUIRED");
+  assert.deepEqual(f.calls.business, []);
+});
+
 test("pilote MFA : le garde mixte vérifie la session du principal et préserve le propriétaire", async () => {
   const token = { id: ID, role: "admin", planetlsSessionId: OTHER, planetlsSessionExpiresAt: Math.floor(Date.now() / 1000) + 60 };
   for (const mfa of ["required", "valid", "unavailable"] as const) {

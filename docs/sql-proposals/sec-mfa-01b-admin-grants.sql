@@ -122,10 +122,18 @@ BEGIN
 END
 $$;
 
-CREATE FUNCTION public.admin_mfa_close_session(p_principal_id uuid, p_app_session_id uuid)
-RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $
-DECLARE linked_session_id uuid;
+CREATE FUNCTION public.admin_mfa_is_app_session_open(p_app_session_id uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT p_app_session_id IS NOT NULL AND NOT EXISTS (
+    SELECT FROM public.admin_mfa_closed_sessions WHERE app_session_id = p_app_session_id
+  )
+$$;
+
+-- Call this RPC separately and confirm its commit before requesting cleanup.
+CREATE FUNCTION public.admin_mfa_mark_session_closed(p_principal_id uuid, p_app_session_id uuid)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 BEGIN
+  IF p_principal_id IS NULL OR p_app_session_id IS NULL THEN RETURN false; END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended(p_app_session_id::text, 601));
   IF EXISTS (SELECT FROM public.admin_mfa_closed_sessions
       WHERE app_session_id = p_app_session_id AND principal_id <> p_principal_id)
@@ -136,6 +144,20 @@ BEGIN
 
   INSERT INTO public.admin_mfa_closed_sessions (app_session_id, principal_id)
   VALUES (p_app_session_id, p_principal_id) ON CONFLICT DO NOTHING;
+  RETURN true;
+END
+$$;
+
+CREATE FUNCTION public.admin_mfa_close_session(p_principal_id uuid, p_app_session_id uuid)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE linked_session_id uuid;
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtextextended(p_app_session_id::text, 601));
+  IF NOT EXISTS (SELECT FROM public.admin_mfa_closed_sessions
+      WHERE app_session_id = p_app_session_id AND principal_id = p_principal_id) THEN
+    RETURN false;
+  END IF;
+
   UPDATE public.admin_mfa_grants SET revoked_at = COALESCE(revoked_at, clock_timestamp())
   WHERE app_session_id = p_app_session_id AND principal_id = p_principal_id
   RETURNING supabase_session_id INTO linked_session_id;
@@ -149,16 +171,20 @@ $$;
 
 REVOKE ALL ON FUNCTION public.admin_mfa_reserve_attempt(uuid, uuid),
   public.admin_mfa_insert_grant(uuid, uuid, uuid, timestamptz),
+  public.admin_mfa_is_app_session_open(uuid), public.admin_mfa_mark_session_closed(uuid, uuid),
   public.admin_mfa_close_session(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.admin_mfa_reserve_attempt(uuid, uuid),
   public.admin_mfa_insert_grant(uuid, uuid, uuid, timestamptz),
+  public.admin_mfa_is_app_session_open(uuid), public.admin_mfa_mark_session_closed(uuid, uuid),
   public.admin_mfa_close_session(uuid, uuid) TO service_role;
 REVOKE ALL ON FUNCTION public.admin_mfa_invalidate_on_profile_change(),
   public.admin_mfa_reserve_enrollment(uuid) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.admin_mfa_reserve_enrollment(uuid) TO service_role;
 
 -- Entretien DBA à qualifier. Aucune tâche n'est installée par la proposition.
--- Après la borne absolue de huit heures des sessions MFA, avec marge d'une heure :
+-- Conserver les marqueurs au-delà de la borne absolue de huit heures de la
+-- session applicative, avec une marge pour le décalage d'horloge et les requêtes en cours.
+-- Proposition de neuf heures à qualifier avant d'activer une purge :
 -- DELETE FROM public.admin_mfa_closed_sessions WHERE closed_at < now() - interval '9 hours';
 -- DELETE FROM public.admin_mfa_grants WHERE created_at < now() - interval '9 hours';
 -- DELETE FROM public.admin_mfa_attempts WHERE window_start < now() - interval '1 day';
