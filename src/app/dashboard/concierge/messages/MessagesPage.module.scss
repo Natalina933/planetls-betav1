@@ -278,3 +278,62 @@
   color: #64748b;
   font-size: 0.82rem;
 }
+
+.composer .assistant {
+  min-width: 0;
+  padding: var(--ds-space-2);
+  color: var(--ds-color-text-primary);
+  background: var(--ds-color-surface);
+  border: 1px solid var(--ds-color-border);
+  border-radius: var(--ds-radius-control);
+  overflow-wrap: anywhere;
+
+  summary { cursor: pointer; font-weight: 600; }
+  summary svg { vertical-align: middle; }
+  :is(summary, select, textarea, button):focus-visible {
+    outline: var(--ds-focus-outline);
+    outline-offset: 2px;
+  }
+
+  :is(select, textarea, button) {
+    max-width: 100%;
+    min-width: 0;
+    color: var(--ds-color-text-primary);
+    background: var(--ds-color-surface);
+    border-color: var(--ds-color-border);
+  }
+
+  select {
+    width: 100%;
+    padding: var(--ds-space-1);
+    border-radius: var(--ds-radius-control);
+  }
+
+  button[aria-disabled="true"] { opacity: 0.55; cursor: wait; }
+  p, ul { margin-block: 0; }
+  textarea { box-sizing: border-box; }
+}
+
+.assistantBody, .assistantPreview {
+  display: grid;
+  gap: var(--ds-space-2);
+  min-width: 0;
+  margin-top: var(--ds-space-2);
+}
+
+.assistantControls, .assistantActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ds-space-2);
+}
+
+.assistantControls label, .assistantPreview label {
+  display: grid;
+  min-width: 0;
+  gap: var(--ds-space-1);
+}
+
+.assistantPreview {
+  padding-top: var(--ds-space-2);
+  border-top: 1px solid var(--ds-color-border);
+}

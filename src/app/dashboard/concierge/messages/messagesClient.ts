@@ -1,3 +1,6 @@
+import type { DraftSuggestionInput, DraftSuggestionResult } from "@/server/messaging/draftSuggestion";
+import { MESSAGE_MAX_LENGTH } from "./messagesState";
+
 export interface ConversationItem {
   id: string;
   subject: string | null;
@@ -60,9 +63,10 @@ export const getResponseError = async (
   }
 };
 
-export async function fetchConversations() {
+export async function fetchConversations(signal?: AbortSignal) {
   const res = await fetch("/api/messages/conversations?role=concierge&limit=80", {
     cache: "no-store",
+    signal,
   });
 
   if (!res.ok) {
@@ -73,9 +77,10 @@ export async function fetchConversations() {
   return Array.isArray(payload?.items) ? payload.items : [];
 }
 
-export async function fetchConversationDetail(conversationId: string) {
+export async function fetchConversationDetail(conversationId: string, signal?: AbortSignal) {
   const res = await fetch(`/api/messages/conversations/${conversationId}`, {
     cache: "no-store",
+    signal,
   });
 
   if (!res.ok) {
@@ -88,9 +93,11 @@ export async function fetchConversationDetail(conversationId: string) {
 export async function sendConversationMessage(
   conversationId: string,
   body: string,
+  signal?: AbortSignal,
 ) {
   const res = await fetch(`/api/messages/conversations/${conversationId}`, {
     method: "POST",
+    signal,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ body }),
   });
@@ -98,4 +105,31 @@ export async function sendConversationMessage(
   if (!res.ok) {
     throw new Error(await getResponseError(res, "Erreur envoi message"));
   }
+}
+
+
+export class DraftSuggestionError extends Error {}
+
+export async function fetchDraftSuggestion(input: DraftSuggestionInput, signal: AbortSignal): Promise<DraftSuggestionResult> {
+  const response = await fetch("/api/messages/conversations/suggestion", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+    signal,
+  });
+  if (response.status === 504) throw new DraftSuggestionError("Le délai de génération a été dépassé.");
+  if (response.status === 404) throw new DraftSuggestionError("L’assistance est indisponible pour cette conversation.");
+  if (response.status === 409) throw new DraftSuggestionError("Cette conversation est fermée à la rédaction assistée.");
+  if (response.status === 422) throw new DraftSuggestionError("Retirez les informations sensibles avant de réessayer.");
+  if (!response.ok) throw new DraftSuggestionError("Impossible de générer une suggestion. Réessayez.");
+
+  const result = await response.json() as Partial<DraftSuggestionResult> | null;
+  if (!result || result.simulated !== true
+    || result.conversationId !== input.conversationId || result.requestId !== input.requestId
+    || result.draftVersion !== input.draftVersion || typeof result.text !== "string"
+    || !result.text.trim() || result.text.length > MESSAGE_MAX_LENGTH || !Array.isArray(result.warnings)
+    || !result.warnings.every(warning => warning === "context_unavailable" || warning === "simulation_example")) {
+    throw new DraftSuggestionError("La suggestion reçue ne correspond pas à la demande.");
+  }
+  return result as DraftSuggestionResult;
 }

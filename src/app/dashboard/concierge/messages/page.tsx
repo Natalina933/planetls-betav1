@@ -1,6 +1,6 @@
 "use client";
 
-import React, { Suspense, useEffect, useMemo, useState } from "react";
+import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { FiSend } from "react-icons/fi";
@@ -8,6 +8,8 @@ import { ConversationFilters } from "@/components/dashboard";
 import ConciergeWorkspacePage from "../_components/ConciergeWorkspacePage";
 import { ConversationDetailResponse, ConversationItem } from "./messagesClient";
 import { useConciergeMessages } from "./useConciergeMessages";
+import { canShowDraftAssistant, MESSAGE_MAX_LENGTH } from "./messagesState";
+import { DraftAssistant } from "./DraftAssistant";
 import styles from "./MessagesPage.module.scss";
 
 interface ConversationListSidebarProps {
@@ -27,9 +29,11 @@ interface ConversationThreadProps {
   activeConversation: ConversationDetailResponse | null;
   participantNameById: Map<string, string>;
   draftMessage: string;
+  draftVersion: number;
   sending: boolean;
   canSend: boolean;
   onDraftChange: (value: string) => void;
+  onInsertSuggestion: (text: string, version: number) => void;
   onSend: () => void;
 }
 
@@ -137,11 +141,14 @@ function ConversationThread({
   activeConversation,
   participantNameById,
   draftMessage,
+  draftVersion,
   sending,
   canSend,
   onDraftChange,
+  onInsertSuggestion,
   onSend,
 }: ConversationThreadProps) {
+  const draftInput = useRef<HTMLTextAreaElement>(null);
   if (!activeConversationId) {
     return (
       <section className={styles.thread}>
@@ -201,11 +208,21 @@ function ConversationThread({
 
       <div className={styles.composer}>
         <textarea
+          ref={draftInput}
           value={draftMessage}
           onChange={(event) => onDraftChange(event.target.value)}
           placeholder="Écrire votre message..."
           aria-label="Écrire votre message"
+          maxLength={MESSAGE_MAX_LENGTH}
         />
+        {canShowDraftAssistant(process.env.NODE_ENV, activeConversation.conversation.status) && (
+          <DraftAssistant key={activeConversationId} conversationId={activeConversationId}
+            draftText={draftMessage} draftVersion={draftVersion}
+            onInsert={(text, version) => {
+              onInsertSuggestion(text, version);
+              draftInput.current?.focus();
+            }} />
+        )}
         <button type="button" onClick={onSend} disabled={sending || !canSend}>
           <FiSend size={14} />
           {sending ? "Envoi..." : "Envoyer"}
@@ -216,19 +233,26 @@ function ConversationThread({
 }
 
 function ConciergeMessagesContent() {
-  const { status } = useSession();
+  const { data: session, status } = useSession();
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const [searchTerm, setSearchTerm] = useState("");
-  const [statusFilter, setStatusFilter] = useState("all");
-
-  const queryConversationId = searchParams.get("conversation") ?? "";
 
   useEffect(() => {
     if (status === "unauthenticated") {
       router.push("/login");
     }
   }, [status, router]);
+
+  if (status !== "authenticated" || !session?.user.id) {
+    return <div className={styles.page}>Chargement des messages...</div>;
+  }
+
+  return <AuthenticatedMessages key={`${session.user.id}:${session.user.role}`} />;
+}
+
+function AuthenticatedMessages() {
+  const queryConversationId = useSearchParams().get("conversation") ?? "";
+  const [searchTerm, setSearchTerm] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
 
   const {
     loading,
@@ -240,15 +264,16 @@ function ConciergeMessagesContent() {
     activeConversationId,
     activeConversation,
     draftMessage,
+    draftVersion,
     sending,
     canSend,
     participantNameById,
     setActiveConversationId,
     setDraftMessage,
+    insertSuggestion,
     sendMessage,
     reload,
   } = useConciergeMessages({
-    enabled: status === "authenticated",
     queryConversationId,
   });
 
@@ -357,9 +382,11 @@ function ConciergeMessagesContent() {
           activeConversation={activeConversation}
           participantNameById={participantNameById}
           draftMessage={draftMessage}
+          draftVersion={draftVersion}
           sending={sending}
           canSend={canSend}
           onDraftChange={setDraftMessage}
+          onInsertSuggestion={insertSuggestion}
           onSend={sendMessage}
         />
       </div>
