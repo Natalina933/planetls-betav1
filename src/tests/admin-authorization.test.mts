@@ -27,6 +27,8 @@ type Options = {
   businessError?: boolean;
   connectionError?: Error;
   mfa?: "required" | "valid" | "unavailable";
+  mfaRequired?: string;
+  mfaMode?: string;
   realMixedContext?: boolean;
   linkedProfile?: Record<string, unknown>;
   limited?: boolean;
@@ -98,6 +100,7 @@ function fixture(options: Options = {}) {
         return options.session ?? null;
       } };
       if (id === "./principalRights" || id === "@/server/auth/principalRights") return execute("server/auth/principalRights.ts");
+      if (id === "./adminMfaPolicy") return execute("server/auth/adminMfaPolicy.ts");
       if (id === "./adminMfaRuntime" || id === "@/server/auth/adminMfaRuntime") return { getAdminMfaRuntime: () => ({ authorizer: {
         async check(identity: unknown) {
           calls.mfa.push(identity);
@@ -158,7 +161,8 @@ function fixture(options: Options = {}) {
     }
     new Function("require", "exports", "process", "console", code)(requireModule, exports, {
       env: { NEXTAUTH_SECRET: SECRET, SUPABASE_URL: "http://127.0.0.1:54321", NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:54321", SUPABASE_SERVICE_ROLE_KEY: "synthetic-only",
-        PLANETLS_ADMIN_MFA: options.mfa ? "local-pilot" : undefined, AUTH_URL: "http://127.0.0.1:3100" },
+        PLANETLS_ADMIN_MFA: options.mfaMode ?? (options.mfa ? "local-pilot" : undefined),
+        PLANETLS_ADMIN_MFA_REQUIRED: options.mfaRequired, AUTH_URL: "http://127.0.0.1:3100" },
       cwd: () => "synthetic-workspace",
     }, { error: (...args: unknown[]) => calls.logs.push(args), warn: (...args: unknown[]) => calls.logs.push(args) });
     return exports;
@@ -177,6 +181,23 @@ const handlers = [
   ["project-advisor", "GET"], ["housing-photos/cleanup", "POST"],
   ["control-tower", "GET"], ["control-tower", "POST"],
 ] as const;
+
+test("MFA obligatoire indisponible : refus en API et session serveur sans accès métier", async () => {
+  for (const options of [
+    { mfaRequired: "true" },
+    { mfaRequired: "true", mfaMode: "staging" },
+    { mfaRequired: "tru" },
+  ]) {
+    const f = fixture({ ...options, session: { user: { id: ID, role: "admin" } } });
+    const result = await f.execute("server/auth/adminAccess.ts").resolveAdminSessionAccess();
+    assert.deepEqual(result, { ok: false, status: 503 });
+    const response = await f.execute("app/api/admin/prompt-library/route.ts").GET(f.request());
+    assert.equal(response.status, 503);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    assert.deepEqual(f.calls.business, []);
+    assert.deepEqual(f.calls.mfa, []);
+  }
+});
 
 test("pilote MFA : dix méthodes Administration refusent une session ancienne avant les accès métier", async () => {
   const f = fixture({ mfa: "required" });
@@ -215,7 +236,7 @@ test("pilote MFA : le garde refuse une session qui expire pendant la vérificati
 test("pilote MFA : le garde mixte vérifie la session du principal et préserve le propriétaire", async () => {
   const token = { id: ID, role: "admin", planetlsSessionId: OTHER, planetlsSessionExpiresAt: Math.floor(Date.now() / 1000) + 60 };
   for (const mfa of ["required", "valid", "unavailable"] as const) {
-    const f = fixture({ mfa, realMixedContext: true, token });
+    const f = fixture({ mfa, mfaRequired: "true", realMixedContext: true, token });
     const result = await f.execute("server/auth/roleGuards.ts").requireApiRole(f.request(), new Set(["owner", "admin"]));
     if (mfa === "valid") assert.equal(result.ok, true);
     else assert.equal(result.response.status, mfa === "required" ? 403 : 503);
@@ -234,6 +255,7 @@ test("les refus mixtes précèdent toute lecture ou écriture métier", async ()
     { options: { profile: null }, status: 401 },
     { options: { readError: new Error(PRIVATE) }, status: 503 },
     { options: { mfa: "required" }, status: 403 },
+    { options: { mfaRequired: "true" }, status: 503 },
     { options: { token: { id: ID, role: "owner" } }, status: 403 },
     { options: {
       token: { id: ID, role: "concierge", email: "fixture@example.invalid" },

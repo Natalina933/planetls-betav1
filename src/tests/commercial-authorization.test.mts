@@ -18,6 +18,7 @@ type Options = {
   readError?: boolean; readThrows?: boolean; tokenThrows?: boolean;
   session?: unknown; authThrows?: boolean; invalidJwt?: boolean;
   selected?: Row; resourceOwner?: string; collaboration?: boolean;
+  mfaRequired?: string;
 };
 
 function fixture(options: Options = {}) {
@@ -107,6 +108,8 @@ function fixture(options: Options = {}) {
         return options.session ?? null;
       } };
       if (id === "./apiAuth") return execute("server/auth/apiAuth.ts");
+      if (id === "./adminAccess") return execute("server/auth/adminAccess.ts");
+      if (id === "./adminMfaPolicy") return execute("server/auth/adminMfaPolicy.ts");
       if (id === "./principalRights") return execute("server/auth/principalRights.ts");
       if (id === "../db/dbServer") return { db, isSupabaseServerConfigured: true };
       if (id === "../../app/utils/roles" || id === "@/app/utils/roles") return execute("app/utils/roles.ts");
@@ -116,7 +119,7 @@ function fixture(options: Options = {}) {
       throw new Error(`Unexpected import ${id} in ${file}`);
     }
     new Function("require", "exports", "process", "console", code)(requireModule, exports, {
-      env: { NEXTAUTH_SECRET: "synthetic-commercial-test-secret" },
+      env: { NEXTAUTH_SECRET: "synthetic-commercial-test-secret", PLANETLS_ADMIN_MFA_REQUIRED: options.mfaRequired },
     }, { error: (...args: unknown[]) => calls.logs.push(args) });
     return exports;
   }
@@ -236,6 +239,26 @@ test("current administrative private reads retain their existing visibility", as
     const response = await f.invoke(path, "GET");
     assert.equal(response.status, 200, path);
     assert.equal((await response.text()).includes(PRIVATE), true, path);
+  }
+});
+test("MFA obligatoire indisponible : les opérations commerciales admin sont refusées avant accès aux données", async () => {
+  const admin = fixture({ mfaRequired: "true" });
+  for (const method of ["GET", "POST"]) {
+    const response = await admin.invoke("services/contracts", method);
+    assert.equal(response.status, 503);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+  }
+  assert.deepEqual(admin.calls.business, []);
+  assert.deepEqual(admin.calls.mutations, []);
+
+  for (const role of ["owner", "concierge", "provider"]) {
+    const baseline = fixture({ role, resourceOwner: ID });
+    const guarded = fixture({ role, resourceOwner: ID, mfaRequired: "true" });
+    const expected = await baseline.invoke("services/contracts", "GET");
+    const actual = await guarded.invoke("services/contracts", "GET");
+    assert.equal(actual.status, expected.status, role);
+    assert.deepEqual(await actual.json(), await expected.json(), role);
+    assert.deepEqual(guarded.calls.business, baseline.calls.business, role);
   }
 });
 test("pricing list target parameters do not grant ordinary cross-profile access", async () => {

@@ -3,6 +3,7 @@ import "server-only";
 import { NextRequest, NextResponse } from "next/server";
 import { getToken } from "next-auth/jwt";
 import { auth } from "./authOptions";
+import { getAdminMfaPolicy } from "./adminMfaPolicy";
 import { resolvePrincipalRights } from "./principalRights";
 
 type AdminFailure = { ok: false; status: 401 | 403 | 503; mfaRequired?: true };
@@ -41,7 +42,9 @@ export function readAdminMfaIdentity(token: Awaited<ReturnType<typeof readAdminA
 async function checkMfa(token: Awaited<ReturnType<typeof readAdminAppToken>>, principalId: string): Promise<
   { ok: true } | AdminFailure
 > {
-  if (!process.env.PLANETLS_ADMIN_MFA) return { ok: true };
+  const policy = getAdminMfaPolicy();
+  if (policy === "off") return { ok: true };
+  if (policy === "unavailable") return { ok: false, status: 503 };
   const { getAdminMfaRuntime } = await import("./adminMfaRuntime");
   const { authorizer } = getAdminMfaRuntime();
   const identity = readAdminMfaIdentity(token, principalId);
@@ -77,7 +80,9 @@ export async function resolveAdminSessionAccess() {
     const checked = await checkAdminPrincipal(session?.user?.id);
     if (!checked.ok) return checked;
     if (!session?.user) return { ok: false, status: 401 } as const;
-    if (process.env.PLANETLS_ADMIN_MFA) {
+    const policy = getAdminMfaPolicy();
+    if (policy === "unavailable") return { ok: false, status: 503 } as const;
+    if (policy === "local-pilot") {
       const { headers } = await import("next/headers");
       const token = await readAdminAppToken({ headers: await headers() });
       const mfa = await checkMfa(token, checked.auth.userId);

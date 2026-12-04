@@ -28,6 +28,18 @@
 
 **Suites.** IA-COM-01E pour la personnalisation par conciergerie, 01F pour le contexte métier autorisé, 01G pour le fournisseur réel, l’activation contrôlée et les quotas, puis 01H pour la recette complète, dont navigateur et RLS. Conserver COM-VOY-01 pour la communication voyageurs et IA-COM-02 pour l’intégration future à PlanetLS Welcome. Poursuivre la conception de PlanetLS Welcome. Les validations d’isolation ARTISAN-02B, la dette technique et le typecheck applicatif complet restent à planifier ou à exécuter.
 
+### SEC-MFA-01C-B5A — Refus lorsque le MFA obligatoire est indisponible — 4 décembre 2026
+
+**🟠 Partiel — P0 Critique pour SEC-MFA-01C.** B5A avance côté application pendant que B4C attend la qualification PostgreSQL. G01/G02/G03 restent ouverts. NO-GO bêta maintenu.
+
+**Décision et comportement.** La politique serveur commune ajoute `PLANETLS_ADMIN_MFA_REQUIRED=true`. Sans mode exploitable ou avec une valeur de configuration invalide, une autorité Administration déjà identifiée reçoit un 503 côté API et la vérification serveur de la page échoue avant le chargement métier. Les API Administration, les routes mixtes qui utilisent le garde central et le résolveur commercial appliquent ce refus. Le pilote `PLANETLS_ADMIN_MFA=local-pilot` garde ses conditions de développement loopback, le contrôle du grant lié à la session Auth.js et le refus lorsque le registre est illisible. Une configuration sans exigence et sans mode conserve le comportement hérité. La politique ne crée aucun runtime partagé. Positionner l’exigence seule en staging fermerait les accès Administration concernés.
+
+**Preuves.** 99 tests ciblés d’autorisation Administration, commerciale et de connexion rapide ont réussi. Les nouveaux cas vérifient le refus en session serveur et en API avant lecture ou écriture métier, la configuration inconnue, la coexistence avec le pilote local et la conservation des accès métier ordinaires selon leur profil. Les tests de la connexion rapide et des quatre espaces restent sur doubles. Auth.js continue de porter les sessions et Supabase le TOTP. Aucun changement de tables, RPC, RLS ou configuration d’environnement. Les politiques et ACL effectives restent à qualifier sur base réelle.
+
+**Contrôles complémentaires.** Typecheck application et Playwright, ESLint ciblé et contrôle du diff réussis.
+
+**Conditions staging et suite.** Qualifier sur base fraîche et existante représentative la [proposition SQL](sql-proposals/sec-mfa-01b-admin-grants.sql), sur cibles isolées autorisées, avec ACL/RLS, rollback, transactions de fermeture séparées et effet sur les sessions et refresh tokens. La proposition reste hors migrations appliquées. Après B4C, terminer B5A avec un runtime strictement borné au staging privé, la couverture des chemins privilégiés et un parcours d’amorçage et de récupération approuvé. Autoriser séparément l’application SQL et l’activation avant B5B. Recetter alors refus AAL1, succès TOTP/AAL2, panne, expiration, retrait de rôle, déconnexion et récupération sur les quatre espaces. Une fermeture sans marqueur validé reste incertaine et une opération déjà autorisée peut se terminer après fermeture.
+
 ### SEC-MFA-01C-B4B3 — Intention de fermeture persistante — 3 décembre 2026
 
 **🟠 Partiel — P0 Critique pour SEC-MFA-01C. G01/G02/G03 ouverts. NO-GO bêta maintenu.** L’arbitrage B4B2 est levé. La proposition SQL réutilise `admin_mfa_closed_sessions`. Une RPC idempotente lie le principal à la session sous le même verrou que l’émission. Le nettoyage exige le marqueur correspondant et s’exécute dans une seconde transaction. Une RPC serveur permet au garde de vérifier le marqueur après les lectures asynchrones. Les nouvelles RPC sont réservées à `service_role` dans les ACL proposées et les tables restent privées. La conservation proposée de neuf heures couvre la borne absolue de huit heures avec une marge à qualifier. Aucune purge activée.
@@ -7270,6 +7282,8 @@ Une ligne ne passe à `✅` que si :
 | AAAA-MM-JJ | Produit / Technique / UX / Go-to-market | Formulation courte   | Données ou arbitrage | Options écartées et raison concise | Code, données, roadmap, utilisateurs | Nom/rôle    |
 
 ### Journal consolidé
+
+Décision SEC-MFA-01C-B5A du 4 décembre 2026 — Introduire une exigence serveur explicite entraînant un refus Administration si le MFA manque ou si sa configuration est invalide. Le pilote reste local. La qualification SQL B4C précède le runtime partagé et la recette staging B5B. SEC-MFA-01C reste 🟠 Partiel, P0 Critique. NO-GO bêta maintenu.
 
 Décision IA-COM-03 du 4 décembre 2026 — Pilote IA textuel réservé aux profils de conciergerie autorisés sur staging privé. Contrat fournisseur réutilisable, OpenAI Responses derrière une bascule serveur et rédaction humaine jusqu’à l’envoi. Le socle est partiel tant que la recette d’activation, les accès RLS réels, la confidentialité et les garde-fous de budget restent ouverts. NO-GO bêta maintenu. Voir IA-COM-03 en tête du Master Plan.
 

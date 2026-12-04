@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getToken } from "next-auth/jwt";
 import { auth } from "./authOptions";
 import { ACTIVE_PROFILE_COOKIE, resolveActiveProfile } from "./apiAuth";
+import { getAdminMfaPolicy } from "./adminMfaPolicy";
 import { resolvePrincipalRights } from "./principalRights";
 
 export type CommercialAuthContext = { userId: string; role: string; isAdmin: boolean };
@@ -35,7 +36,8 @@ export async function resolveCommercialPrincipalAccess(req: NextRequest): Promis
     const principal = rights.context;
     // A revoked administrative claim cannot silently become an ordinary request.
     if (isAdminRole(identity?.role) && !isAdminRole(principal.role)) return denied(403);
-    if (process.env.PLANETLS_ADMIN_MFA && isAdminRole(principal.role)) {
+    const enforceMfa = getAdminMfaPolicy() !== "off";
+    if (enforceMfa && isAdminRole(principal.role)) {
       const { requireAdminApiAccess } = await import("./adminAccess");
       const admin = await requireAdminApiAccess(req);
       if (!admin.ok) return admin.response;
@@ -62,7 +64,7 @@ export async function resolveCommercialPrincipalAccess(req: NextRequest): Promis
     // Selection never grants admin: both the principal and selected profile
     // must currently qualify. Keep the principal's actual administrative level.
     if (isAdminRole(profileRights.context.role)) {
-      if (!isAdminRole(principal.role) || process.env.PLANETLS_ADMIN_MFA) return denied(403);
+      if (!isAdminRole(principal.role) || enforceMfa) return denied(403);
       return { userId: profileRights.context.principalProfileId, role: principal.role, isAdmin: true, principalProfileId: principal.principalProfileId };
     }
     return { userId: profileRights.context.principalProfileId, role: profileRights.context.role, isAdmin: false, principalProfileId: principal.principalProfileId };
