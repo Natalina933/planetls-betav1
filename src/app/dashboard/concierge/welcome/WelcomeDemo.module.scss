@@ -1,0 +1,58 @@
+.page {
+  max-width: 76rem;
+  margin: 0 auto;
+  padding: clamp(1rem, 3vw, 2.5rem);
+  color: var(--color-text, inherit);
+  h1, h2, h3, p { margin: 0; }
+  h1 { font-size: clamp(1.7rem, 4vw, 2.7rem); line-height: 1.15; }
+  h2 { font-size: 1.2rem; }
+  button, input, select {
+    font: inherit;
+    color: inherit;
+    border: 1px solid color-mix(in srgb, currentColor 32%, transparent);
+    border-radius: .55rem;
+    padding: .6rem .8rem;
+    background: transparent;
+  }
+  button { cursor: pointer; min-height: 2.6rem; }
+  button:disabled { opacity: .55; cursor: default; }
+  :is(button, input, select):focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+}
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 1rem;
+  margin-bottom: 1rem;
+  > div { display: grid; gap: .55rem; }
+}
+.brand, .meta, .actions, .filters, .searchLabel { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; }
+.brand { font-weight: 650; }
+.page .primary { display: inline-flex; align-items: center; gap: .45rem; color: white; background: #355a50; border-color: #355a50; }
+.page .notice {
+  padding: .7rem .85rem;
+  border-inline-start: 3px solid #a47742;
+  background: color-mix(in srgb, #a47742 13%, transparent);
+}
+.page .quota { margin: .85rem 0; }
+.filters { margin: 1rem 0; align-items: flex-end; }
+.filters label, .form label { display: grid; gap: .35rem; }
+.filters label:first-child { flex: 1 1 16rem; }
+.filters input, .filters select { min-width: 0; max-width: 100%; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1rem; margin: 1rem 0; padding: 0; list-style: none; }
+.card, .form, .empty, .dialog { border: 1px solid color-mix(in srgb, currentColor 20%, transparent); border-radius: .9rem; }
+.card { overflow: hidden; }
+.cover { position: relative; aspect-ratio: 2; background: #d7d1c5; img { object-fit: cover; } }
+.cardBody, .empty, .form { display: grid; gap: .7rem; padding: 1rem; }
+.meta { justify-content: space-between; font-size: .85rem; }
+.badge { border-radius: 2rem; padding: .2rem .55rem; background: color-mix(in srgb, #698779 24%, transparent); }
+.date { font-size: .9rem; }
+.empty { margin: 1rem 0; justify-items: center; text-align: center; padding: 2rem 1rem; }
+.form { margin: 1rem 0; max-width: 40rem; }
+.form fieldset { display: grid; gap: .7rem; border: 0; padding: 0; margin: 0; min-width: 0; }
+.form legend { padding: .35rem 0; font-weight: 600; }
+.form .check { display: flex; gap: .5rem; align-items: center; }
+.dialog { width: min(34rem, 90vw); padding: 1.15rem; }
+.dialog :is(section, form) { margin-top: 1rem; }
+.dialog::backdrop { background: rgb(0 0 0 / 55%); }

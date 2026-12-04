@@ -28,6 +28,7 @@ type Revision = { content: WelcomeDraft; privateContent: WelcomePrivateDraft };
 export interface WelcomeTransaction {
   readAuthority(principalId: string, housingId: number): Promise<HousingAuthority | null>;
   readBookForTenant(id: string, tenantProfileId: string): Promise<WelcomeBook | null>;
+  listBooksForTenant(tenantProfileId: string): Promise<WelcomeBook[]>;
   countNonArchivedBooks(tenantProfileId: string): Promise<number>;
   insertBook(book: WelcomeBook): Promise<void>;
   updateBook(book: WelcomeBook): Promise<void>;
@@ -118,6 +119,18 @@ export function createWelcomeService(repository: WelcomeRepository, clock = () =
   }
 
   return {
+    list(actor: string) {
+      if (!welcomeId.safeParse(actor).success) throw new WelcomeError("forbidden");
+      return repository.transaction(async tx => {
+        const authorized = [];
+        for (const book of await tx.listBooksForTenant(actor)) {
+          if (book.tenantProfileId !== actor || !(await currentScope(tx, book, clock()))) continue;
+          const revision = welcomeDraft.safeParse(await tx.readPublicRevision(book.id, book.draftVersion));
+          if (revision.success) authorized.push({ book, draft: revision.data });
+        }
+        return authorized;
+      });
+    },
     /** actor is supplied by the future authenticated server entry point. */
     async create(actor: string, housingId: number, content: unknown, privateContent: unknown) {
       if (!welcomeHousingId.safeParse(housingId).success || !welcomeId.safeParse(actor).success) throw new WelcomeError("invalid");

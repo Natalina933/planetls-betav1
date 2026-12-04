@@ -79,6 +79,9 @@ function fixture() {
           async countNonArchivedBooks(actor) {
             return [...next.books.values()].filter(book => book.tenantProfileId === actor && book.status !== "archived").length;
           },
+          async listBooksForTenant(actor) {
+            return [...next.books.values()].filter(book => book.tenantProfileId === actor);
+          },
           async insertBook(book) { next.books.set(book.id, book); },
           async updateBook(book) { next.books.set(book.id, book); },
           async insertRevision(id, version, revision) {

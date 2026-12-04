@@ -97,6 +97,9 @@ export const sidebarConfig: Record<UserType, SidebarItem[]> = {
     { label: "Maintenance", path: "/dashboard/concierge/maintenance", icon: FiTool },
     { label: "Voyageurs et séjours", path: "/dashboard/concierge/sejours", icon: FiUsers },
     { label: "Logements", path: "/dashboard/concierge/logements", icon: DashboardHousesIcon },
+    ...(process.env.NODE_ENV === "development" && process.env.NEXT_PUBLIC_PLANETLS_WELCOME_DEMO === "true"
+      ? [{ label: "PlanetLS Welcome", path: "/dashboard/concierge/welcome", icon: FiBookOpen }]
+      : []),
 
     { section: "Relations et communication", label: "Contacts propriétaires", path: "/dashboard/concierge/contacts", icon: FiUsers },
     { label: "Rechercher un propriétaire", path: "/dashboard/concierge/recherche", icon: FiSearch },

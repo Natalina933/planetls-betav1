@@ -1,5 +1,19 @@
 # Master Plan PlanetLS
 
+### WELCOME-02A / WELCOME-02B — Persistance préparée et gestion en démonstration — 4 décembre 2026
+
+**🟠 Partiel — P1 Prioritaire proposé. NO-GO bêta maintenu.** WELCOME-02A prépare le dépôt PostgreSQL et la vérification d’autorité. WELCOME-02B prépare la gestion Conciergerie sur données fictives. WELCOME-01 garde ses arbitrages. WELCOME-03 reste à faire.
+
+**WELCOME-02A.** Le [dépôt PostgreSQL](../src/server/welcome/postgres.ts) attend un connecteur serveur dédié. Il utilise une seule connexion, `BEGIN ISOLATION LEVEL SERIALIZABLE`, un commit et un rollback sur erreur. Les conflits SQL qualifiés remontent à l’appelant et aucun commit incertain n’est rejoué automatiquement. Les lectures de liste sont bornées par profil et revérifient le logement. Les écritures et le quota de WELCOME-01 partagent l’instantané de l’autorisation. Le lien public joint le digest, l’état publié et la version publiée, sans lecture des informations privées. Aucun connecteur, secret de base ou route de publication n’est activé.
+
+**Autorité.** Le profil courant actif est vérifié côté serveur. Les signatures des deux parties et la version signée du contrat corroborent le mandat de la conciergerie. Le contrat porte sur une collaboration dont le lien au logement peut évoluer. La [proposition complémentaire](sql-proposals/welcome-02-authority.sql) prévoit une attestation révocable du rattachement exact logement–propriétaire–profil, complétée par la collaboration et la version signée pour la conciergerie. Aucun alias de logement ni statut de collaboration seul ne suffit. L’attestation propriétaire exige une provenance qualifiée et un processus de vérification encore à approuver. Une collaboration suspendue, terminée, déplacée ou incohérente ferme l’accès lors du contrôle courant. Aucun accès privé voyageur dans ce lot.
+
+**WELCOME-02B.** La page `/dashboard/concierge/welcome` utilise le rôle Conciergerie courant et la sidebar ajoute l’entrée sous Opérations en développement opt-in. Le harnais `/dev/welcome` est isolé et exige aussi le lanceur loopback approuvé, un hôte local et `NEXT_PUBLIC_PLANETLS_WELCOME_DEMO=true`. Démarrer avec `npm run dev:cloud -- --port 3100` sur un poste configuré et consulter `http://127.0.0.1:3100/dev/welcome`. Variantes `?etat=vide`, `?etat=erreur`, `?etat=sans-logement`, `?etat=depublie`. Le jeu de données et les couvertures sont fictifs ou issus des visuels existants du dépôt. Recherche, filtre, aperçu, création manuelle progressive et archivage opèrent en mémoire jusqu’au rechargement. Le quota d’un livret non archivé illustre l’offre gratuite, sans règle payante introduite. Modification, duplication, publication, dépublication, restauration, partage et IA restent indisponibles.
+
+**Preuves.** 11 tests ciblés réussis, dont quatre nouveaux scénarios et les sept du socle directement concerné. Typecheck et ESLint ciblé réussis. Chromium et captures contrôlées à 1 440 px et 390 px sur le harnais loopback. Recherche, filtre, aperçu, création FR/EN, limite, archivage, perte de l’état au rechargement, scénarios indisponibles et refus intersite vérifiés. La page Conciergerie authentifiée et son entrée de navigation ont été vérifiées dans le code. Leur recette avec une session réelle reste à faire.
+
+**Conditions WELCOME-03.** Autoriser séparément la qualification des deux propositions sur bases fraîche et existante représentative. Vérifier attestations, privilèges du futur rôle serveur, accès direct refusé à anon/authenticated, parcours serveur autorisé et refus interprofils, concurrence du quota, rollback et révocation. Approuver le processus de preuve propriétaire/logement et le périmètre des médias avant de raccorder le dépôt et d’ouvrir un parcours public. Aucune migration appliquée ni lecture/écriture métier depuis la démo.
+
 ### WELCOME-01 — Fondations du livret d’accueil numérique — 4 décembre 2026
 
 **🟠 Partiel — P1 Prioritaire proposé.** Le contrat métier et le service sont vérifiés sur doubles. Le raccordement PostgreSQL et la qualification RLS restent à faire. NO-GO bêta maintenu.
@@ -20,7 +34,7 @@
 
 | Mission | Périmètre et dépendances |
 |---|---|
-| WELCOME-02 | Corroborer la propriété et le mandat, raccorder le dépôt transactionnel et qualifier SQL/RLS avec rollback sur bases isolées autorisées. |
+| WELCOME-02 | 02A prépare le dépôt et l’attestation de propriété et de mandat, à qualifier SQL/RLS sur bases isolées autorisées. 02B livre la gestion synthétique privée en développement. |
 | WELCOME-03 | Livret public FR/EN, éditeur minimal, prévisualisation, lien et QR code, personnalisation de base et images explicitement autorisées à publier. |
 | WELCOME-04 | Accès voyageur vérifié par séjour, médias privés et stockage signé. Dépend du rattachement d’identité à qualifier avec COM-VOY-01. |
 | WELCOME-05 | Génération initiale et assistant d’éditeur, en lien avec IA-COM-02 et le contrat fournisseur d’IA-COM-03. Limiter le contexte aux faits vérifiés. Interdire l’invention de code, mot de passe Wi-Fi, horaire, adresse, règle, consigne de sécurité, prestation ou tarif. Garder la validation et la publication humaines. |
@@ -7310,6 +7324,8 @@ Une ligne ne passe à `✅` que si :
 | AAAA-MM-JJ | Produit / Technique / UX / Go-to-market | Formulation courte   | Données ou arbitrage | Options écartées et raison concise | Code, données, roadmap, utilisateurs | Nom/rôle    |
 
 ### Journal consolidé
+
+Décision WELCOME-02 du 4 décembre 2026 — Préparer un dépôt PostgreSQL transactionnel et une attestation explicite du logement, sans en déduire le droit d’anciens alias. Livrer en parallèle un parcours de gestion sur données fictives réservé au développement loopback. WELCOME-02 reste 🟠 Partiel. NO-GO bêta maintenu.
 
 Décision WELCOME-01 du 4 décembre 2026 — Livret rattaché à un logement et à un profil éditeur, avec révisions publiques et privées séparées et partage par jeton révocable. Le socle est vérifié sur doubles. La relation logement doit être corroborée et la proposition SQL qualifiée avant tout raccordement public. L’offre gratuite et les suites WELCOME-02 à WELCOME-08 suivent les arbitrages du 30 novembre. NO-GO bêta maintenu.
 
