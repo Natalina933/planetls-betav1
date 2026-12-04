@@ -215,7 +215,8 @@ function ConversationThread({
           aria-label="Écrire votre message"
           maxLength={MESSAGE_MAX_LENGTH}
         />
-        {canShowDraftAssistant(process.env.NODE_ENV, activeConversation.conversation.status) && (
+        {canShowDraftAssistant(process.env.NODE_ENV, activeConversation.conversation.status,
+          process.env.NEXT_PUBLIC_PLANETLS_AI_PILOT_UI === "true") && (
           <DraftAssistant key={activeConversationId} conversationId={activeConversationId}
             draftText={draftMessage} draftVersion={draftVersion}
             onInsert={(text, version) => {

@@ -121,10 +121,11 @@ export async function fetchDraftSuggestion(input: DraftSuggestionInput, signal: 
   if (response.status === 404) throw new DraftSuggestionError("L’assistance est indisponible pour cette conversation.");
   if (response.status === 409) throw new DraftSuggestionError("Cette conversation est fermée à la rédaction assistée.");
   if (response.status === 422) throw new DraftSuggestionError("Retirez les informations sensibles avant de réessayer.");
+  if (response.status === 429) throw new DraftSuggestionError("Limite de suggestions atteinte. Réessayez dans un instant.");
   if (!response.ok) throw new DraftSuggestionError("Impossible de générer une suggestion. Réessayez.");
 
   const result = await response.json() as Partial<DraftSuggestionResult> | null;
-  if (!result || result.simulated !== true
+  if (!result || typeof result.simulated !== "boolean"
     || result.conversationId !== input.conversationId || result.requestId !== input.requestId
     || result.draftVersion !== input.draftVersion || typeof result.text !== "string"
     || !result.text.trim() || result.text.length > MESSAGE_MAX_LENGTH || !Array.isArray(result.warnings)

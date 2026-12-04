@@ -12,12 +12,16 @@ const actions = {
   rewrite: "Reformuler",
   correct: "Corriger",
   translate: "Traduire",
+  shorten: "Raccourcir",
+  expand: "Développer",
 } satisfies Record<DraftSuggestionInput["action"], string>;
 
 const warningLabels = {
   context_unavailable: "Le contexte métier est indisponible. Vérifiez les informations avant l’envoi.",
   simulation_example: "Cet exemple simulé ne constitue pas un traitement réel de votre texte.",
 } satisfies Record<DraftSuggestionResult["warnings"][number], string>;
+
+const pilotUiEnabled = process.env.NEXT_PUBLIC_PLANETLS_AI_PILOT_UI === "true";
 
 type Props = {
   conversationId: string;
@@ -63,7 +67,7 @@ export function DraftAssistant({ conversationId, draftText, draftVersion, onInse
         controller.abort();
         setError("Le délai de génération a été dépassé.");
         setLoading(false);
-      }, 5000),
+      }, pilotUiEnabled ? 20000 : 5000),
     };
     pendingRequest.current = request;
     setLoading(true);
@@ -116,6 +120,9 @@ export function DraftAssistant({ conversationId, draftText, draftVersion, onInse
     <details className={styles.assistant}>
       <summary ref={summaryRef}><FiEdit3 aria-hidden="true" /> Assistance à la rédaction</summary>
       <div className={styles.assistantBody}>
+        {pilotUiEnabled && (
+          <p>Pour la rédaction assistée, le fournisseur IA peut recevoir votre brouillon ou des extraits récents du fil. Retirez les données sensibles de votre brouillon avant de le soumettre.</p>
+        )}
         <div className={styles.assistantControls}>
           <label>
             Ton
@@ -123,6 +130,7 @@ export function DraftAssistant({ conversationId, draftText, draftVersion, onInse
               <option value="neutral">Neutre</option>
               <option value="professional">Professionnel</option>
               <option value="friendly">Chaleureux</option>
+              <option value="reassuring">Rassurant</option>
             </select>
           </label>
           <label>
@@ -146,7 +154,7 @@ export function DraftAssistant({ conversationId, draftText, draftVersion, onInse
         {error && <p role="alert">{error}</p>}
         {suggestion && (
           <div className={styles.assistantPreview}>
-            <p role="status"><strong>Suggestion simulée</strong></p>
+            <p role="status"><strong>{suggestion.simulated ? "Suggestion simulée" : "Suggestion IA à relire"}</strong></p>
             {suggestion.warnings.length > 0 && <ul>
               {suggestion.warnings.map(warning => <li key={warning}>{warningLabels[warning]}</li>)}
             </ul>}

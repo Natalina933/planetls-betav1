@@ -30,8 +30,8 @@ export function insertSuggestionAtVersion(
   return updateConversationDraft(drafts, conversationId, text);
 }
 
-export function canShowDraftAssistant(environment: string | undefined, status: string) {
-  return environment === "test" && status === "open";
+export function canShowDraftAssistant(environment: string | undefined, status: string, pilotEnabled = false) {
+  return (environment === "test" || pilotEnabled) && status === "open";
 }
 
 export function resolveActiveConversationId(

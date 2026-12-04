@@ -130,20 +130,23 @@ test("l’assistant est réservé aux fils ouverts en test et remonte par fil et
   assert.equal(messagesState.canShowDraftAssistant("test", "closed"), false);
   assert.equal(messagesState.canShowDraftAssistant("test", "archived"), false);
   const page = readFileSync(new URL(directory + "page.tsx", import.meta.url), "utf8");
-  assert.match(page, /canShowDraftAssistant\(process\.env\.NODE_ENV, activeConversation\.conversation\.status\)/);
+  assert.equal(messagesState.canShowDraftAssistant("production", "open", true), true);
+  assert.equal(messagesState.canShowDraftAssistant("production", "closed", true), false);
+  assert.match(page, /canShowDraftAssistant\(process\.env\.NODE_ENV, activeConversation\.conversation\.status,\s*process\.env\.NEXT_PUBLIC_PLANETLS_AI_PILOT_UI/);
   assert.match(page, /<DraftAssistant key=\{activeConversationId\}/);
   assert.match(page, /status !== "authenticated"/);
   assert.match(page, /<AuthenticatedMessages key=.*session\.user\.id.*session\.user\.role/);
   assert.ok(harness().render().some(node => node.type === "details"));
 });
 
-test("les quatre actions utilisent uniquement l’API de suggestion et indiquent la simulation", async () => {
+test("les six actions utilisent uniquement l’API de suggestion et indiquent la simulation", async () => {
   const ui = harness();
   const controls = ui.render().filter(node => node.type === "select");
   (controls[0].props.onChange as (event: object) => void)({ target: { value: "friendly" } });
   (controls[1].props.onChange as (event: object) => void)({ target: { value: "en" } });
   for (const [index, [label, action]] of [
     ["Générer une réponse", "reply"], ["Reformuler", "rewrite"], ["Corriger", "correct"], ["Traduire", "translate"],
+    ["Raccourcir", "shorten"], ["Développer", "expand"],
   ].entries()) {
     ui.click(label);
     assert.equal(ui.pending[index].url, "/api/messages/conversations/suggestion");
@@ -157,15 +160,16 @@ test("les quatre actions utilisent uniquement l’API de suggestion et indiquent
     await tick();
     assert.ok(ui.render().some(node => node.props.children === "Suggestion simulée"));
   }
-  assert.equal(new Set(ui.pending.map(request => request.input.requestId)).size, 4);
+  assert.equal(new Set(ui.pending.map(request => request.input.requestId)).size, 6);
   assert.deepEqual(ui.inserted, []);
 });
 
 test("la suggestion est modifiable, insérée à la demande ou ignorée sans envoi", async () => {
   const ui = harness();
   ui.click("Reformuler");
-  ui.success(0);
+  ui.success(0, { simulated: false });
   await tick();
+  assert.ok(ui.render().some(node => node.props.children === "Suggestion IA à relire"));
   const editor = ui.render().find(node => node.type === "textarea")!;
   assert.equal(editor.props.maxLength, 5000);
   (editor.props.onChange as (event: object) => void)({ target: { value: "Retouche de la suggestion." } });
