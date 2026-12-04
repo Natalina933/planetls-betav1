@@ -1,5 +1,33 @@
 # Master Plan PlanetLS
 
+### WELCOME-01 — Fondations du livret d’accueil numérique — 4 décembre 2026
+
+**🟠 Partiel — P1 Prioritaire proposé.** Le contrat métier et le service sont vérifiés sur doubles. Le raccordement PostgreSQL et la qualification RLS restent à faire. NO-GO bêta maintenu.
+
+**Arbitrages du 30 novembre.** Livret FR/EN accessible par lien et QR code, informations ordinaires sans compte, informations privées après vérification des droits. Un livret gratuit, personnalisation par logo, couleurs et photos, génération initiale et assistant IA dans l’éditeur. Signalement avec photo et suivi, services des conciergeries et partenaires autorisés, recommandations touristiques à terme, consignes de fin de séjour et avis externe. Retrait de la mention PlanetLS avec Concierge Pro, domaine personnalisé à terme, statistiques et mesure du temps gagné. Les tarifs et limites payantes restent à arbitrer.
+
+**Modèle et périmètre.** Le [service Welcome](../src/server/welcome/service.ts) gère le rattachement au logement, au propriétaire confirmé et au profil éditeur, avec une collaboration vérifiée pour la conciergerie. Une révision conserve langues, titre, couleur, références médias et rubriques dans l’ordre choisi. Les éléments confidentiels sont dans une révision distincte. Le livret passe par brouillon, publié, dépublié ou archivé. Le pointeur publié permet de préparer une nouvelle révision sans modifier la projection voyageurs. Un éditeur dispose provisoirement d’un livret non archivé. Ce quota de socle est compté par profil actif, dépublication comprise, et l’archivage libère la place. Le niveau d’abonnement, le rattachement à une future équipe ou organisation et les autres droits d’offre restent à arbitrer avec la facturation existante. Aucun paiement ni déduction automatique depuis le rôle Pro.
+
+**Réutilisation et dépendances.** Le service réutilise la résolution des rôles et des identifiants de logement ainsi que le cycle de vie des collaborations. Le modèle existant possède `housing`, `housing_collaborations`, `profiles` et les réservations. Les alias de propriétaire ou de gestionnaire dans le logement sont modifiables et ne suffisent pas seuls. Le futur adaptateur doit corroborer le propriétaire et l’affectation avec une source autorisée à qualifier, par exemple un contrat accepté qui prouve précisément les liens. Les métadonnées de voyageur des réservations ne prouvent pas une identité authentifiée et ne donnent aucun accès privé. Réutiliser Auth.js et la résolution de droits serveur pour le futur point d’entrée éditeur. Les photos de logement illustrent la signature d’URL après contrôle, avec un périmètre Welcome et une autorisation de visibilité à qualifier. Les champs FR/EN du livret attendent leur contenu éditorial propre.
+
+**Publication et confidentialité.** Les liens aléatoires de 256 bits sont conservés sous forme de condensat SHA-256. Rotation, dépublication et archivage révoquent les liens concernés. Une suspension de droits masque la lecture tant qu’elle dure. Le QR code référencera uniquement le lien public. Le service traite l’accès public comme une lecture minimale de la révision publiée. Il ne consulte pas la révision privée et ne fournit ni identifiant métier ni référence média. Le texte doit être affiché comme texte par la future interface. Les traductions publiques complètes et la publication manuelle sont exigées. Le filtre de motifs sensibles bloque des cas connus et peut refuser des numéros légitimes. Le texte libre doit être relu pour détecter les secrets hors motifs. L’accès privé voyageur, la qualification des photos et la gestion du cache HTTP restent des prérequis de leurs futurs points d’entrée.
+
+**Proposition SQL et preuves.** La [proposition WELCOME-01](sql-proposals/welcome-01-foundations.sql) définit quatre tables isolées, des références de versions par livret, des ACL et RLS avec refus direct navigateur, la révocation et une procédure de qualification et de retour arrière. Le contrat de persistance exige une transaction sérialisable pour droits, quota et mutations. ✅ Sept tests sur doubles couvrent création, quota, rollback simulé, refus entre rôles de relation, logements et profils, langues, ordre, révision publiée isolée, absence de lecture privée, motifs sensibles, rotation, dépublication et archivage. 🟡 L’adaptateur PostgreSQL, les transactions effectives, les ACL/RLS sur base fraîche et représentative et la recette HTTP restent à vérifier. Aucune migration appliquée, aucune route exposée.
+
+**Contrôles complémentaires.** Typecheck application et Playwright, ESLint ciblé et contrôle du diff réussis.
+
+**Feuille de route**
+
+| Mission | Périmètre et dépendances |
+|---|---|
+| WELCOME-02 | Corroborer la propriété et le mandat, raccorder le dépôt transactionnel et qualifier SQL/RLS avec rollback sur bases isolées autorisées. |
+| WELCOME-03 | Livret public FR/EN, éditeur minimal, prévisualisation, lien et QR code, personnalisation de base et images explicitement autorisées à publier. |
+| WELCOME-04 | Accès voyageur vérifié par séjour, médias privés et stockage signé. Dépend du rattachement d’identité à qualifier avec COM-VOY-01. |
+| WELCOME-05 | Génération initiale et assistant d’éditeur, en lien avec IA-COM-02 et le contrat fournisseur d’IA-COM-03. Limiter le contexte aux faits vérifiés. Interdire l’invention de code, mot de passe Wi-Fi, horaire, adresse, règle, consigne de sécurité, prestation ou tarif. Garder la validation et la publication humaines. |
+| WELCOME-06 | Signalement, photo et suivi, puis services proposés par la conciergerie et les partenaires habilités. |
+| WELCOME-07 | Consignes de fin de séjour, demande d’avis externe et recommandations locales, avec automatisation touristique à qualifier. |
+| WELCOME-08 | Droits d’offres, quotas IA, retrait de la marque réservé à Concierge Pro, domaine personnalisé et statistiques. Mesurer aussi le gain de temps avec les références BUSINESS-01 et BUSINESS-02 lorsque pertinent. |
+
 ### IA-COM-03 — Socle du pilote IA de rédaction — 4 décembre 2026
 
 **🟠 Partiel — P1 Prioritaire proposé.** L’adaptateur OpenAI Responses est raccordé au contrat serveur de suggestion et vérifié sur doubles. Le moteur déterministe reste disponible en test. Le pilote réel est désactivé par défaut et son activation reste 🔴 À faire. Le NO-GO bêta, les blocages P0 et G01/G02/G03 restent ouverts.
@@ -7282,6 +7310,8 @@ Une ligne ne passe à `✅` que si :
 | AAAA-MM-JJ | Produit / Technique / UX / Go-to-market | Formulation courte   | Données ou arbitrage | Options écartées et raison concise | Code, données, roadmap, utilisateurs | Nom/rôle    |
 
 ### Journal consolidé
+
+Décision WELCOME-01 du 4 décembre 2026 — Livret rattaché à un logement et à un profil éditeur, avec révisions publiques et privées séparées et partage par jeton révocable. Le socle est vérifié sur doubles. La relation logement doit être corroborée et la proposition SQL qualifiée avant tout raccordement public. L’offre gratuite et les suites WELCOME-02 à WELCOME-08 suivent les arbitrages du 30 novembre. NO-GO bêta maintenu.
 
 Décision SEC-MFA-01C-B5A du 4 décembre 2026 — Introduire une exigence serveur explicite entraînant un refus Administration si le MFA manque ou si sa configuration est invalide. Le pilote reste local. La qualification SQL B4C précède le runtime partagé et la recette staging B5B. SEC-MFA-01C reste 🟠 Partiel, P0 Critique. NO-GO bêta maintenu.
 
