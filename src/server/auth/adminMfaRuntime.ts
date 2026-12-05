@@ -4,12 +4,13 @@ import { createClient } from "@supabase/supabase-js";
 import { asLooseSupabaseClient } from "@/app/api/_shared/untypedSupabase";
 import { createAdminMfaAuthorizer, createSupabaseMfaVerifier, type AdminMfaIdentity } from "./adminMfa";
 import { resolvePrincipalRights } from "./principalRights";
+import { getAdminMfaPolicy } from "./adminMfaPolicy";
 
 export function getAdminMfaRuntime() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (process.env.PLANETLS_ADMIN_MFA !== "local-pilot" || process.env.NODE_ENV !== "development" ||
+  if (getAdminMfaPolicy() !== "local-pilot" || process.env.NODE_ENV !== "development" ||
       process.env.VERCEL || process.env.PLANETLS_DEV_LAUNCHER !== "approved-loopback" ||
       process.env.PLANETLS_DEV_MODE !== "local" ||
       (url !== "http://127.0.0.1:54321" && url !== "http://localhost:54321") ||
