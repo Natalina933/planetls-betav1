@@ -6,6 +6,8 @@ import { fetchJsonOrFallback, fetchJsonOrThrow, takeFirst } from "../shared";
 import { fetchConciergeMatches, type ConciergeOwnerMatch } from "./dashboardClient";
 import type { ConversationItem } from "./messages/messagesClient";
 
+export type ConciergeDashboardEvent = DashboardEvent & { missionStatus?: string | null };
+
 type ConciergeKpis = {
   total_missions?: number | null;
   in_progress?: number | null;
@@ -109,7 +111,7 @@ export function useConciergeDashboardData(isAuthenticated: boolean) {
   const [matchesLoading, setMatchesLoading] = useState(false);
   const [matchesError, setMatchesError] = useState<string | null>(null);
   const [kpis, setKpis] = useState<ConciergeKpis | null>(null);
-  const [planningEvents, setPlanningEvents] = useState<DashboardEvent[]>([]);
+  const [planningEvents, setPlanningEvents] = useState<ConciergeDashboardEvent[]>([]);
   const [missionRows, setMissionRows] = useState<DashboardMissionRow[]>([]);
   const [requests, setRequests] = useState<ConciergeDashboardRequest[]>([]);
   const [requestsLoading, setRequestsLoading] = useState(false);
@@ -218,8 +220,9 @@ export function useConciergeDashboardData(isAuthenticated: boolean) {
               start,
               end: Number.isNaN(end.getTime()) ? fallbackEnd : end,
               bookingId: mission.id,
+              missionStatus: mission.status,
               type: mission.priority === "urgent" ? "reminder" : "mission",
-            } satisfies DashboardEvent;
+            } satisfies ConciergeDashboardEvent;
           })
           .filter((event) => !Number.isNaN(event.start.getTime()));
 

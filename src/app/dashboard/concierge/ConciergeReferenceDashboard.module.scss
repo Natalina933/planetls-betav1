@@ -1132,3 +1132,8 @@
     .cardHeader h2 { overflow-wrap: anywhere; }
     .actionRow { flex-wrap: wrap; }
 }
+.referenceDashboard .statusBadge {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}

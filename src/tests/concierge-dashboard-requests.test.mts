@@ -9,7 +9,7 @@ const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText;
 
-function renderDashboard(matches: () => Promise<unknown>) {
+function renderDashboard(matches: () => Promise<unknown>, missions: unknown[] = []) {
   const states: unknown[] = [];
   const effects: { deps: unknown[]; cleanup?: () => void }[] = [];
   let stateIndex = 0;
@@ -39,9 +39,10 @@ function renderDashboard(matches: () => Promise<unknown>) {
       fetchJsonOrThrow,
       fetchJsonOrFallback: async <T,>(_input: string, fallback: T) => {
         otherCalls++;
+        if (_input.startsWith("/api/missions?")) return missions as T;
         return fallback;
       },
-      takeFirst: <T,>(items: T[]) => items[0] ?? null,
+      takeFirst: <T,>(items: T[], count: number) => items.slice(0, count),
     },
     "./dashboardClient": { fetchConciergeMatches: matches },
   };
@@ -61,6 +62,21 @@ function renderDashboard(matches: () => Promise<unknown>) {
 }
 
 const settle = () => new Promise<void>(resolve => setImmediate(resolve));
+
+test("Le planning du cockpit conserve le statut métier indépendamment de la priorité", async t => {
+  t.mock.method(globalThis, "fetch", async () => Response.json({ items: [] }));
+  const dashboard = renderDashboard(async () => [], [
+    { id: "scheduled", title: "Première mission", scheduled_start: "2026-12-05T08:00:00Z", status: "scheduled", priority: "urgent" },
+    { id: "active", title: "Seconde mission", scheduled_start: "2026-12-05T09:00:00Z", status: "in_progress", priority: "normal" },
+    { id: "unknown", title: "Sans statut", scheduled_start: "2026-12-05T10:00:00Z", status: null, priority: "normal" },
+  ]);
+  dashboard.render();
+  await settle();
+  const events = dashboard.render().planningEvents;
+  assert.deepEqual(events.map(event => [event.bookingId, event.missionStatus, event.type]), [
+    ["scheduled", "scheduled", "reminder"], ["active", "in_progress", "mission"], ["unknown", null, "mission"],
+  ]);
+});
 
 test("un échec des rapprochements laisse les demandes disponibles et leur relance reste ciblée", async t => {
   let requestCalls = 0;

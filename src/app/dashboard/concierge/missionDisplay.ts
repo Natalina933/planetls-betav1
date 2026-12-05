@@ -1,5 +1,18 @@
 import { getListingLabel, matchesHousingReference } from "../../lib/listingReferences.ts";
-import { normalizeMissionStatus } from "../../lib/missionStatus.ts";
+import { getMissionStatusLabel, normalizeMissionStatus } from "../../lib/missionStatus.ts";
+
+export function getConciergeEventStatus(status: string | null | undefined) {
+  const raw = status?.trim().toLowerCase();
+  const normalized = normalizeMissionStatus(raw);
+  if (!raw || (normalized === "draft" && raw !== "draft" && raw !== "pending")) {
+    return { label: raw ? "Statut non reconnu" : "Statut non renseigné", variant: "neutral" as const, inProgress: false };
+  }
+  const inProgress = normalized === "in_progress";
+  const variant = inProgress ? "info" as const :
+    ["completed", "closed", "validated"].includes(normalized) ? "success" as const :
+      normalized === "awaiting_owner_validation" ? "warning" as const : "neutral" as const;
+  return { label: getMissionStatusLabel(normalized), variant, inProgress };
+}
 
 export type ConciergeMissionDisplayRow = {
   id: string;

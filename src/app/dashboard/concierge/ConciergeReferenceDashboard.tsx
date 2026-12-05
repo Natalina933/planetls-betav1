@@ -17,12 +17,14 @@ import {
     UserRound,
 } from "lucide-react";
 import type { DashboardEvent } from "@/app/components/dashboard/calendar/DashboardCalendar";
+import type { ConciergeDashboardEvent } from "./useConciergeDashboardData";
+import { getConciergeEventStatus } from "./missionDisplay";
 import { Badge, Card } from "@/components/ui";
 import ConciergeRoutePreview from "./ConciergeRoutePreview";
 import styles from "./ConciergeReferenceDashboard.module.scss";
 
 type ConciergeReferenceDashboardProps = {
-    events: readonly DashboardEvent[];
+    events: readonly ConciergeDashboardEvent[];
     missionCount: number;
     todayCompletedCount: number;
     todayStayCount: number;
@@ -83,6 +85,7 @@ export default function ConciergeReferenceDashboard({
 }: ConciergeReferenceDashboardProps) {
     const visibleEvents = events.slice(0, 5);
     const nextEvent = visibleEvents[0];
+    const nextStatus = getConciergeEventStatus(nextEvent?.missionStatus);
     const organizationCount = toPlanCount + toConfirmCount;
     const weekActivityCount = weekCompletedCount + weekUpcomingCount;
     const todayCompletion = missionCount > 0 ? Math.min(100, Math.round((todayCompletedCount / missionCount) * 100)) : 0;
@@ -190,7 +193,7 @@ export default function ConciergeReferenceDashboard({
                     <article className={`${styles.card} ${styles.nextMission}`}>
                         <header className={styles.cardHeader}>
                             <div><span className={styles.eyebrow}>À faire maintenant</span><h2>Prochaine mission</h2></div>
-                            <Badge className={styles.statusBadge} variant={nextEvent?.type === "reminder" ? "warning" : "info"}>{nextEvent ? "En route" : "À planifier"}</Badge>
+                            <Badge className={styles.statusBadge} variant={nextEvent ? nextStatus.variant : "neutral"}>{nextEvent ? nextStatus.label : "À planifier"}</Badge>
                         </header>
                         {nextEvent ? (
                             <div className={styles.nextContent}>
@@ -204,7 +207,7 @@ export default function ConciergeReferenceDashboard({
                                         <span><Navigation size={15} aria-hidden="true" /> Itinéraire à ouvrir</span>
                                     </div>
                                     <div className={styles.actionRow}>
-                                        <Link href={priorityHref} className={styles.primaryButton}>Ouvrir la mission <ArrowRight size={15} aria-hidden="true" /></Link>
+                                        <Link href={nextEvent.bookingId ? `/dashboard/concierge/missions/${encodeURIComponent(nextEvent.bookingId)}` : "/dashboard/concierge/planning"} className={styles.primaryButton}>Ouvrir la mission <ArrowRight size={15} aria-hidden="true" /></Link>
                                         <Link href={`/dashboard/concierge/planning?vue=${TOUR_SECTION_ID}`} scroll={false} className={styles.secondaryButton}>Voir l&apos;itinéraire <Navigation size={15} aria-hidden="true" /></Link>
                                     </div>
                                 </div>
@@ -215,11 +218,13 @@ export default function ConciergeReferenceDashboard({
                     <article className={`${styles.card} ${styles.stepsCard}`}>
                         <header className={styles.cardHeader}><div><span className={styles.eyebrow}>Ordre de la journée</span><h2>Étapes de la tournée</h2></div><Link href="/dashboard/concierge/planning" className={styles.cardLink}>Voir le planning <ArrowRight size={14} /></Link></header>
                         {visibleEvents.length > 0 ? <ol className={styles.steps}>
-                            {visibleEvents.map((event, index) => (
+                            {visibleEvents.map((event, index) => {
+                                const status = getConciergeEventStatus(event.missionStatus);
+                                return (
                                 <li
                                     key={`${event.bookingId ?? event.title}-${index}`}
-                                    className={index === 0 ? styles.stepCurrent : styles.stepUpcoming}
-                                    aria-current={index === 0 ? "step" : undefined}
+                                    className={status.inProgress ? styles.stepCurrent : styles.stepUpcoming}
+                                    aria-current={status.inProgress ? "step" : undefined}
                                 >
                                     <span className={styles.stepNumber}>{index + 1}</span>
                                     <time className={styles.stepTime} dateTime={event.start.toISOString()}>{formatTime(event.start)}</time>
@@ -227,11 +232,12 @@ export default function ConciergeReferenceDashboard({
                                         <small>{eventLabel(event)}</small>
                                         <strong>{String(event.title || "Mission sans titre")}</strong>
                                     </span>
-                                    <Badge className={styles.statusBadge} variant={event.type === "reminder" ? "warning" : index === 0 ? "info" : "neutral"}>
-                                        {event.type === "reminder" ? "Urgente" : index === 0 ? "En route" : "À venir"}
+                                    <Badge className={styles.statusBadge} variant={status.variant}>
+                                        {status.label}
                                     </Badge>
                                 </li>
-                            ))}
+                                );
+                            })}
                         </ol> : (
                             <p className={styles.stepsEmpty}>
                                 <strong>Aucune étape planifiée aujourd&apos;hui.</strong>
@@ -245,7 +251,10 @@ export default function ConciergeReferenceDashboard({
                     <ConciergeRoutePreview events={events} compact />
                     <article className={`${styles.card} ${styles.tableCard}`}>
                         <header className={styles.cardHeader}><div><span className={styles.eyebrow}>Vue condensée</span><h2>Mes missions du jour</h2></div><Link href="/dashboard/concierge/missions" className={styles.cardLink}>Voir toutes les missions <ArrowRight size={14} /></Link></header>
-                        <div className={styles.tableWrap}><table><thead><tr><th>Heure</th><th>Logement</th><th>Type</th><th>Statut</th></tr></thead><tbody>{visibleEvents.map((event, index) => <tr key={`table-${event.bookingId ?? event.title}-${index}`}><td>{formatTime(event.start)}</td><td>{String(event.title || "Mission sans titre")}</td><td>{eventLabel(event)}</td><td><Badge className={styles.statusBadge} variant={event.type === "reminder" ? "warning" : index === 0 ? "info" : "neutral"}>{index === 0 ? "En route" : event.type === "reminder" ? "Urgente" : "À venir"}</Badge></td></tr>)}</tbody></table></div>
+                        <div className={styles.tableWrap}><table><thead><tr><th>Heure</th><th>Logement</th><th>Type</th><th>Statut</th></tr></thead><tbody>{visibleEvents.map((event, index) => {
+                            const status = getConciergeEventStatus(event.missionStatus);
+                            return <tr key={`table-${event.bookingId ?? event.title}-${index}`}><td>{formatTime(event.start)}</td><td>{String(event.title || "Mission sans titre")}</td><td>{eventLabel(event)}</td><td><Badge className={styles.statusBadge} variant={status.variant}>{status.label}</Badge></td></tr>;
+                        })}</tbody></table></div>
                     </article>
                 </div>
 
