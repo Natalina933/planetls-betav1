@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { FiAlertTriangle, FiCheckCircle, FiClock, FiHome, FiShield, FiTool, FiUsers } from "react-icons/fi";
 import { DashboardLayout, DashboardPanel } from "@/components/dashboard";
@@ -443,45 +443,101 @@ export function AdminPeopleWorkspace({
   const [activityFilter, setActivityFilter] = useState<ActivityFilter>("all");
   const [onboardingFilter, setOnboardingFilter] = useState<OnboardingFilter>("all");
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
-  const [detail, setDetail] = useState<AdminUserDetailPayload | null>(null);
+  const [detailSnapshot, setDetailSnapshot] = useState<{
+    selection: { userId: string | null };
+    payload: AdminUserDetailPayload;
+  } | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
-  const [actionLoading, setActionLoading] = useState<string | null>(null);
+  const [actionState, setActionState] = useState<{ action: string; userId: string } | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const detailPanelRef = useRef<HTMLDivElement | null>(null);
+  const selectionRef = useRef<{ userId: string | null }>({ userId: null });
+  const validatedDetailRef = useRef<typeof detailSnapshot>(null);
+  const detailRequestRef = useRef<AbortController | null>(null);
+  const actionInFlightRef = useRef(false);
+  const mountedRef = useRef(true);
+  const overviewVersionRef = useRef(0);
+  const detail = !detailLoading && detailSnapshot?.payload.user.id === selectedUserId ? detailSnapshot.payload : null;
+  const actionLoading = actionState?.userId === selectedUserId ? actionState.action : null;
+  const actionBusy = actionState !== null;
 
-  async function loadPayload(keepCurrentSelection = true) {
+  const selectUser = useCallback((userId: string | null) => {
+    if (selectionRef.current.userId === userId) return;
+    selectionRef.current = { userId };
+    validatedDetailRef.current = null;
+    detailRequestRef.current?.abort();
+    detailRequestRef.current = null;
+    setSelectedUserId(userId);
+    setDetailSnapshot(null);
+    setDetailLoading(userId !== null);
+    setErrorMessage(null);
+  }, []);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      validatedDetailRef.current = null;
+      detailRequestRef.current?.abort();
+      detailRequestRef.current = null;
+    };
+  }, []);
+
+  const loadPayload = useCallback(async (keepCurrentSelection = true) => {
+    const version = ++overviewVersionRef.current;
     const response = await fetch("/api/admin/overview", { cache: "no-store" });
     if (!response.ok) {
       throw new Error("Impossible de charger la vue admin.");
     }
 
     const nextPayload = (await response.json()) as AdminOverviewPayload;
+    if (!mountedRef.current || version !== overviewVersionRef.current) return;
     setPayload(nextPayload);
 
     if (!keepCurrentSelection && nextPayload.users.length) {
-      setSelectedUserId((current) => current ?? nextPayload.users[0]?.id ?? null);
+      if (selectionRef.current.userId === null) selectUser(nextPayload.users[0]?.id ?? null);
     }
-  }
+  }, [selectUser]);
 
-  async function loadDetail(userId: string) {
+  const loadDetail = useCallback(async (userId: string) => {
+    const selection = selectionRef.current;
+    if (!mountedRef.current || selection.userId !== userId) return;
+    detailRequestRef.current?.abort();
+    const controller = new AbortController();
+    validatedDetailRef.current = null;
+    detailRequestRef.current = controller;
+    const isCurrent = () => mountedRef.current && !controller.signal.aborted &&
+      selectionRef.current === selection && detailRequestRef.current === controller;
     setDetailLoading(true);
+    setDetailSnapshot(null);
     setErrorMessage(null);
 
     try {
-      const response = await fetch(`/api/admin/users/${userId}`, { cache: "no-store" });
+      const response = await fetch(`/api/admin/users/${encodeURIComponent(userId)}`, { cache: "no-store", signal: controller.signal });
       if (!response.ok) {
         const data = (await response.json().catch(() => null)) as { error?: string } | null;
         throw new Error(data?.error ?? "Impossible de charger ce compte.");
       }
 
-      setDetail((await response.json()) as AdminUserDetailPayload);
+      const nextDetail = (await response.json()) as AdminUserDetailPayload | null;
+      if (nextDetail?.user?.id !== userId) throw new Error("La fiche reçue ne correspond pas au compte sélectionné.");
+      if (isCurrent()) {
+        const snapshot = { selection, payload: nextDetail };
+        validatedDetailRef.current = snapshot;
+        setDetailSnapshot(snapshot);
+      }
     } catch (error) {
-      setDetail(null);
-      setErrorMessage(error instanceof Error ? error.message : "Erreur admin");
+      if (isCurrent()) {
+        setDetailSnapshot(null);
+        setErrorMessage(error instanceof Error ? error.message : "Erreur admin");
+      }
     } finally {
-      setDetailLoading(false);
+      if (isCurrent()) {
+        detailRequestRef.current = null;
+        setDetailLoading(false);
+      }
     }
-  }
+  }, []);
 
   useEffect(() => {
     async function bootstrap() {
@@ -495,12 +551,17 @@ export function AdminPeopleWorkspace({
     }
 
     void bootstrap();
-  }, [loadAttempt]);
+  }, [loadAttempt, loadPayload]);
 
   useEffect(() => {
     if (!selectedUserId) return;
-    void loadDetail(selectedUserId);
-  }, [selectedUserId]);
+    let active = true;
+    const selection = selectionRef.current;
+    queueMicrotask(() => {
+      if (active && selectionRef.current === selection) void loadDetail(selectedUserId);
+    });
+    return () => { active = false; };
+  }, [selectedUserId, loadDetail]);
 
   const scopedUsers = useMemo(() => {
     const users = payload?.users ?? [];
@@ -542,15 +603,13 @@ export function AdminPeopleWorkspace({
   }, [scopedUsers]);
 
   useEffect(() => {
-    if (!filteredUsers.length) {
-      setSelectedUserId(null);
-      return;
-    }
-
-    if (!selectedUserId || !filteredUsers.some((user) => user.id === selectedUserId)) {
-      setSelectedUserId(filteredUsers[0]?.id ?? null);
-    }
-  }, [filteredUsers, selectedUserId]);
+    const nextId = filteredUsers.some(user => user.id === selectedUserId) ? selectedUserId : filteredUsers[0]?.id ?? null;
+    if (nextId === selectedUserId) return;
+    let active = true;
+    const selection = selectionRef.current;
+    queueMicrotask(() => { if (active && selectionRef.current === selection) selectUser(nextId); });
+    return () => { active = false; };
+  }, [filteredUsers, selectedUserId, selectUser]);
 
   const kpis = useMemo<AdminKpi[]>(() => {
     const users = filteredUsers;
@@ -649,7 +708,11 @@ export function AdminPeopleWorkspace({
   }, [filteredUsers, scope]);
 
   async function runAction(action: "suspend" | "reactivate" | "toggleOnboarding" | "changeRole", role?: string) {
-    if (!selectedUserId) return;
+    if (!mountedRef.current || actionInFlightRef.current || detailRequestRef.current || detailLoading ||
+      !detail || !detailSnapshot || !selectedUserId || detail.user.id !== selectedUserId ||
+      detailSnapshot.selection !== selectionRef.current || validatedDetailRef.current !== detailSnapshot) return;
+    const targetUserId = detail.user.id;
+    const selection = detailSnapshot.selection;
 
     const body =
       action === "suspend"
@@ -657,14 +720,15 @@ export function AdminPeopleWorkspace({
         : action === "reactivate"
           ? { status: "active" }
           : action === "toggleOnboarding"
-            ? { onboardingComplete: !detail?.user.onboardingComplete }
+            ? { onboardingComplete: !detail.user.onboardingComplete }
             : { role };
 
-    setActionLoading(action);
+    actionInFlightRef.current = true;
+    setActionState({ action, userId: targetUserId });
     setErrorMessage(null);
 
     try {
-      const response = await fetch(`/api/admin/users/${selectedUserId}`, {
+      const response = await fetch(`/api/admin/users/${encodeURIComponent(targetUserId)}`, {
         method: "PATCH",
         headers: {
           "Content-Type": "application/json",
@@ -677,16 +741,24 @@ export function AdminPeopleWorkspace({
         throw new Error(data?.error ?? "Action admin impossible");
       }
 
-      await Promise.all([loadPayload(true), loadDetail(selectedUserId)]);
+      if (!mountedRef.current) return;
+      await Promise.all([
+        loadPayload(true),
+        selectionRef.current.userId === targetUserId ? loadDetail(targetUserId) : Promise.resolve(),
+      ]);
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : "Erreur admin");
+      if (mountedRef.current && selectionRef.current === selection) {
+        setErrorMessage(error instanceof Error ? error.message : "Erreur admin");
+      }
     } finally {
-      setActionLoading(null);
+      actionInFlightRef.current = false;
+      if (mountedRef.current) setActionState(null);
     }
   }
 
   function openUserDiagnostic(userId: string) {
-    setSelectedUserId(userId);
+    if (selectionRef.current.userId === userId) void loadDetail(userId);
+    else selectUser(userId);
     window.setTimeout(() => {
       detailPanelRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
     }, 0);
@@ -957,6 +1029,7 @@ export function AdminPeopleWorkspace({
         {errorMessage ? <p className={styles.errorBox} role="alert">{errorMessage}</p> : null}
 
         {selectedUserId && detailLoading ? <p>Chargement de la fiche utilisateur...</p> : null}
+        {actionState && actionState.userId !== selectedUserId ? <p role="status">Une action est encore en cours sur le compte précédemment sélectionné.</p> : null}
 
         {detail ? (
           <div className={styles.detailPanel}>
@@ -1046,21 +1119,21 @@ export function AdminPeopleWorkspace({
               <button
                 type="button"
                 onClick={() => void runAction("suspend")}
-                disabled={actionLoading !== null || detail.user.status === "suspended"}
+                disabled={actionBusy || detail.user.status === "suspended"}
               >
                 {actionLoading === "suspend" ? "Suspension..." : "Suspendre le compte"}
               </button>
               <button
                 type="button"
                 onClick={() => void runAction("reactivate")}
-                disabled={actionLoading !== null || detail.user.status === "active"}
+                disabled={actionBusy || detail.user.status === "active"}
               >
                 {actionLoading === "reactivate" ? "Réactivation..." : "Réactiver le compte"}
               </button>
               <button
                 type="button"
                 onClick={() => void runAction("toggleOnboarding")}
-                disabled={actionLoading !== null}
+                disabled={actionBusy}
               >
                 {actionLoading === "toggleOnboarding"
                   ? "Mise à jour..."
@@ -1071,8 +1144,8 @@ export function AdminPeopleWorkspace({
               <label className={styles.roleAction}>
                 <span>Changer le rôle</span>
                 <select
-                  defaultValue={detail.user.role}
-                  disabled={actionLoading !== null}
+                  value={detail.user.role}
+                  disabled={actionBusy}
                   onChange={(event) => void runAction("changeRole", event.target.value)}
                 >
                   {ROLE_UPDATE_OPTIONS.map((option) => (
