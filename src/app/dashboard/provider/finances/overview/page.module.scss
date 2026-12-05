@@ -1,0 +1,9 @@
+.content { display: grid; gap: var(--ds-space-4); min-width: 0; }
+.filters { display: flex; flex-wrap: wrap; gap: var(--ds-space-3); align-items: end;
+  label { display: grid; gap: var(--ds-space-1); min-width: 0; flex: 1 1 220px; }
+}
+.pagination { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--ds-space-2); }
+.content .status { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 768px) {
+  .content caption { display: block; width: 100%; }
+}
