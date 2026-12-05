@@ -116,6 +116,7 @@ export default function DashboardLayout({
     pathname === "/dashboard/owner/planning" ||
     pathname === "/dashboard/owner/finances/overview" ||
     pathname === "/dashboard/owner/factures" ||
+    pathname === "/dashboard/owner/reglement" ||
     pathname === "/dashboard/owner/messages" ||
     pathname === "/dashboard/owner/documents" ||
     pathname === "/dashboard/owner/devis" ||
