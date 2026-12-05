@@ -1,4 +1,5 @@
 # Read-only inspection of the explicitly identified staging; never use the linked project.
+param([switch]$Reconciliation)
 $ErrorActionPreference = 'Stop'
 $stagingRef = 'rhvyvpuqnsgrgacbwwqf'
 Add-Type @'
@@ -46,8 +47,20 @@ SELECT json_build_object(
   ) c)
 ) AS inspection;
 '@
+if ($Reconciliation) {
+  $query = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'diagnostics/cloud-schema-01-readonly.sql'), [Text.Encoding]::UTF8)
+}
 $result = Invoke-RestMethod -Uri "https://api.supabase.com/v1/projects/$stagingRef/database/query/read-only" -Method Post -Headers $headers -ContentType 'application/json' -Body (@{ query=$query } | ConvertTo-Json) -TimeoutSec 60
+if ($Reconciliation) {
+  $rows = @(if ($null -ne $result.value) { $result.value } else { $result })
+  if ($rows.Count -ne 1 -or -not $rows[0].inspection.ledger) { throw 'Catalogue de réconciliation incomplet ; aucun rapport écrit.' }
+}
 $report = @{ date=[DateTime]::UtcNow.ToString('o'); project=$stagingRef; name=$project.name; mode='read-only'; result=$result }
 $reportPath = Join-Path (Get-Location) 'test-results/staging-schema.json'
+if ($Reconciliation) {
+  $reportDir = Join-Path (Get-Location) 'test-results/cloud-schema-01'
+  [IO.Directory]::CreateDirectory($reportDir) | Out-Null
+  $reportPath = Join-Path $reportDir 'catalogue.json'
+}
 [IO.File]::WriteAllText($reportPath, ($report | ConvertTo-Json -Depth 30), (New-Object Text.UTF8Encoding($false)))
-Write-Output "Staging confirmé ; inspection enregistrée dans test-results/staging-schema.json."
+Write-Output "Staging confirmé ; inspection enregistrée dans $reportPath."
