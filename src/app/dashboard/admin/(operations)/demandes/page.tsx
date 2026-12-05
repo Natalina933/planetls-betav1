@@ -1,6 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import { Alert, Button } from "@/components/ui";
+import { useAdminOperationsList } from "../../useAdminOperationsList";
 import Link from "next/link";
 import { DashboardLayout, DashboardPanel } from "@/components/dashboard";
 import { buildAdminNavItems, buildAdminShortcuts } from "../../adminNavigation";
@@ -26,46 +28,10 @@ import {
 } from "../../AdminOperations";
 import styles from "../../AdminListPages.module.scss";
 
-type AdminOperationsPayload = { requests?: AdminRequestRow[]; nextOffset?: number | null };
-
 export default function AdminRequestsPage() {
-  const [requests, setRequests] = useState<AdminRequestRow[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [hasMore, setHasMore] = useState(false);
+  const { items: requests, loading, loadingMore, hasMore, error, warning, retry, loadMore } = useAdminOperationsList<AdminRequestRow>("requests");
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("Tous");
-
-  const loadRequests = useCallback(async (offset = 0) => {
-    if (offset > 0) setLoadingMore(true);
-    else setLoading(true);
-
-    try {
-      const response = await fetch(`/api/admin/operations?limit=200&offset=${offset}`, { cache: "no-store" });
-      if (!response.ok) {
-        setHasMore(false);
-        return;
-      }
-      const payload = (await response.json().catch(() => ({}))) as AdminOperationsPayload;
-      const nextRequests = Array.isArray(payload.requests) ? payload.requests : [];
-      setRequests((current) => {
-        if (offset === 0) return nextRequests;
-        return Array.from(new Map([...current, ...nextRequests].map((request) => [request.id, request])).values());
-      });
-      setHasMore(typeof payload.nextOffset === "number");
-    } finally {
-      if (offset > 0) setLoadingMore(false);
-      else setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadRequests();
-  }, [loadRequests]);
-
-  const loadMore = () => {
-    void loadRequests(requests.length);
-  };
 
   const filteredRequests = useMemo(() => {
     const normalizedSearch = normalizeAdminText(search);
@@ -93,7 +59,7 @@ export default function AdminRequestsPage() {
       id: "all",
       label: "Demandes suivies",
       value: requests.length,
-      helper: "Parcours demande, devis et mission",
+      helper: "Résultats chargés · demande, devis et mission",
       tone: "neutral",
     },
     {
@@ -120,6 +86,7 @@ export default function AdminRequestsPage() {
   ];
 
   if (loading) return <div className="center">Chargement des demandes admin...</div>;
+  if (error && !requests.length) return <div className={styles.pageBody}><Alert tone="danger" title="Demandes indisponibles" announcement="assertive" action={<Button variant="secondary" onClick={retry}>Réessayer</Button>}>{error}</Alert></div>;
 
   return (
     <DashboardLayout
@@ -129,7 +96,7 @@ export default function AdminRequestsPage() {
       navTitle="Admin / Operations"
       navItems={buildAdminNavItems("operations")}
       stats={[
-        { label: "Demandes", value: String(requests.length), hint: "Toutes demandes confondues" },
+        { label: "Demandes", value: String(requests.length), hint: "Résultats chargés" },
         { label: "Filtrées", value: String(filteredRequests.length), hint: "Résultat actuel" },
         { label: "Blocages", value: String(kpis[1].value), hint: "À traiter en priorité" },
       ]}
@@ -154,6 +121,8 @@ export default function AdminRequestsPage() {
       profile={{ name: "Admin", subtitle: "Contrôle des demandes", badge: "Qualité" }}
     >
       <div className={styles.pageBody}>
+        {error && <Alert tone="danger" title="La suite des demandes n’a pas été chargée" announcement="assertive" action={<Button variant="secondary" onClick={retry}>Réessayer</Button>}>{error} Les résultats précédents sont conservés.</Alert>}
+        {warning && <Alert tone="warning" title="Données partielles" announcement="polite">{warning}</Alert>}
         <DashboardPanel title="Vue rapide">
           <AdminKpiGrid kpis={kpis} />
         </DashboardPanel>

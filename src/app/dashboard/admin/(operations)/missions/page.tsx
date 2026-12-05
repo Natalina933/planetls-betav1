@@ -1,6 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import { Alert, Button } from "@/components/ui";
+import { useAdminOperationsList } from "../../useAdminOperationsList";
 import Link from "next/link";
 import { DashboardLayout, DashboardPanel } from "@/components/dashboard";
 import { buildAdminNavItems, buildAdminShortcuts } from "../../adminNavigation";
@@ -25,8 +27,6 @@ import {
 } from "../../AdminOperations";
 import styles from "../../AdminListPages.module.scss";
 
-type AdminOperationsPayload = { missions?: AdminMissionRow[]; nextOffset?: number | null };
-
 function getMissionAssignee(mission: AdminMissionRow) {
   return mission.concierge_name || mission.provider_name || "Intervenant non renseigné";
 }
@@ -38,43 +38,9 @@ function formatAmount(value: AdminMissionRow["amount"], fallback: AdminMissionRo
 }
 
 export default function AdminMissionsPage() {
-  const [missions, setMissions] = useState<AdminMissionRow[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [hasMore, setHasMore] = useState(false);
+  const { items: missions, loading, loadingMore, hasMore, error, warning, retry, loadMore } = useAdminOperationsList<AdminMissionRow>("missions");
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("Tous");
-
-  const loadMissions = useCallback(async (offset = 0) => {
-    if (offset > 0) setLoadingMore(true);
-    else setLoading(true);
-
-    try {
-      const response = await fetch(`/api/admin/operations?limit=200&offset=${offset}`, { cache: "no-store" });
-      if (!response.ok) {
-        setHasMore(false);
-        return;
-      }
-      const payload = (await response.json().catch(() => ({}))) as AdminOperationsPayload;
-      const nextMissions = Array.isArray(payload.missions) ? payload.missions : [];
-      setMissions((current) => {
-        if (offset === 0) return nextMissions;
-        return Array.from(new Map([...current, ...nextMissions].map((mission) => [mission.id, mission])).values());
-      });
-      setHasMore(typeof payload.nextOffset === "number");
-    } finally {
-      if (offset > 0) setLoadingMore(false);
-      else setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadMissions();
-  }, [loadMissions]);
-
-  const loadMore = () => {
-    void loadMissions(missions.length);
-  };
 
   const filteredMissions = useMemo(() => {
     const normalizedSearch = normalizeAdminText(search);
@@ -112,7 +78,7 @@ export default function AdminMissionsPage() {
       id: "all",
       label: "Missions suivies",
       value: missions.length,
-      helper: "Toutes missions confondues",
+      helper: "Résultats chargés",
       tone: "neutral",
     },
     {
@@ -146,6 +112,7 @@ export default function AdminMissionsPage() {
   ];
 
   if (loading) return <div className="center">Chargement des missions admin...</div>;
+  if (error && !missions.length) return <div className={styles.pageBody}><Alert tone="danger" title="Missions indisponibles" announcement="assertive" action={<Button variant="secondary" onClick={retry}>Réessayer</Button>}>{error}</Alert></div>;
 
   return (
     <DashboardLayout
@@ -155,7 +122,7 @@ export default function AdminMissionsPage() {
       navTitle="Admin / Operations"
       navItems={buildAdminNavItems("operations")}
       stats={[
-        { label: "Missions", value: String(missions.length), hint: "Toutes missions suivies" },
+        { label: "Missions", value: String(missions.length), hint: "Résultats chargés" },
         { label: "Filtrées", value: String(filteredMissions.length), hint: "Résultat actuel" },
         { label: "En retard", value: String(lateCount), hint: "À traiter en priorité" },
       ]}
@@ -180,6 +147,8 @@ export default function AdminMissionsPage() {
       profile={{ name: "Admin", subtitle: "Contrôle des missions", badge: "Qualité" }}
     >
       <div className={styles.pageBody}>
+        {error && <Alert tone="danger" title="La suite des missions n’a pas été chargée" announcement="assertive" action={<Button variant="secondary" onClick={retry}>Réessayer</Button>}>{error} Les résultats précédents sont conservés.</Alert>}
+        {warning && <Alert tone="warning" title="Données partielles" announcement="polite">{warning}</Alert>}
         <DashboardPanel title="Vue rapide">
           <AdminKpiGrid kpis={kpis} />
         </DashboardPanel>
