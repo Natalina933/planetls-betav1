@@ -5,7 +5,7 @@ import { CalendarClock, CreditCard, Download, Files, Wallet } from "lucide-react
 import { Alert, AsyncState, Badge, Button, ButtonLink, Card, DataTable, Input, Select, TableFilters, type DataTableColumn } from "@/components/ui";
 import { getInvoicePaymentSummary } from "@/app/lib/invoiceStatus";
 import type { OwnerInvoiceRow } from "./OwnerInvoicesPageClient";
-import { invoiceAmount, invoiceDate, invoiceStatusLabel, invoiceTotals } from "./invoicePresentation";
+import { invoiceAmount, invoiceDate, invoiceStatusLabel, invoiceTotals, isInvoiceAwaitingPayment } from "./invoicePresentation";
 import { PageHeader } from "@/components/ui/PageHeader/PageHeader";
 import { MetricGroup } from "@/components/ui/StatsCard/MetricGroup";
 import { Section } from "@/components/ui/Section";
@@ -44,7 +44,7 @@ export default function OwnerInvoicesOverview(props: Props) {
   const [now] = useState(() => new Date());
   const years = [...new Set(props.invoices.map(yearOf).filter(value => /^\d{4}$/.test(value)))].sort().reverse();
   const periodRows = props.invoices.filter(row => year === "all" || yearOf(row) === year);
-  const rows = props.filteredInvoices.filter(row => (year === "all" || yearOf(row) === year) && (tab === "all" || (tab === "paid" ? row.status === "paid" : tab === "pending" ? row.status !== "paid" && row.status !== "canceled" : row.status !== "draft" && row.status !== "canceled")));
+  const rows = props.filteredInvoices.filter(row => (year === "all" || yearOf(row) === year) && (tab === "all" || (tab === "paid" ? row.status === "paid" : tab === "pending" ? isInvoiceAwaitingPayment(row.status) : row.status !== "draft" && row.status !== "canceled")));
   const pageCount = Math.max(1,Math.ceil(rows.length / 10));
   const currentPage = Math.min(page,pageCount);
   const totals = invoiceTotals(periodRows);
@@ -52,7 +52,7 @@ export default function OwnerInvoicesOverview(props: Props) {
   const annualYear = year === "all" ? String(now.getFullYear()) : year;
   const annualRows = props.invoices.filter(row => yearOf(row) === annualYear);
   const annualTotals = invoiceTotals(annualRows);
-  const pending = periodRows.filter(row => row.status !== "paid" && row.status !== "canceled").sort((a,b) => (Date.parse(a.due_date ?? "") || Infinity) - (Date.parse(b.due_date ?? "") || Infinity));
+  const pending = periodRows.filter(row => isInvoiceAwaitingPayment(row.status)).sort((a,b) => (Date.parse(a.due_date ?? "") || Infinity) - (Date.parse(b.due_date ?? "") || Infinity));
   const reset = () => { props.onSearch(""); props.onStatus("all"); setYear("all"); setTab("all"); setPage(1); };
   const activeCount = [Boolean(props.searchTerm),props.statusFilter !== "all",year !== "all",tab !== "all"].filter(Boolean).length;
   const statuses = [...new Set(["open","draft","issued","partially_paid","paid","overdue","canceled",...props.invoices.map(row => row.status || "open")])];

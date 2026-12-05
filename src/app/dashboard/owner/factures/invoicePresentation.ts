@@ -11,6 +11,10 @@ export function invoiceStatusLabel(status: string | null) {
   return labels[status ?? "open"] ?? status ?? "Ouverte";
 }
 
+export function isInvoiceAwaitingPayment(status: string | null) {
+  return status !== "draft" && status !== "paid" && status !== "canceled";
+}
+
 export function invoiceAmount(value: number | null | undefined, currency = "EUR") {
   if (typeof value !== "number" || !Number.isFinite(value)) return "—";
   try { return new Intl.NumberFormat("fr-FR", { style: "currency", currency }).format(value); }
