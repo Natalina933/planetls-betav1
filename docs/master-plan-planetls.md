@@ -1,5 +1,78 @@
 # Master Plan PlanetLS
 
+### PILOTAGE-CENTRALISATION-01 — Centre de pilotage partagé — 6 décembre 2026
+
+**Décision propriétaire enregistrée ; réalisation 🔴 À faire — P1 Prioritaire.** Les rapports conversationnels CLOUD-CENTRALISATION-01 et GIT-CENTRALISATION-01 sont acceptés comme références de travail. Cette entrée en consolide les conclusions et organise la réalisation progressive dans les pages Administration existantes, après qualification des prérequis de sécurité. Aucun deuxième Master Plan ni nouvel audit n'est créé. L'acceptation du cadrage ne constitue ni une fonctionnalité livrée ni une autorisation d'écriture distante.
+
+**S0 et SEC-MFA-01C restent 🟠 Partiel — P0 Critique ; NO-GO bêta maintenu.** Le PASS synthétique PG17.6 consigné dans « CLOUD-SCHEMA-02C — Validation manuelle propriétaire » ne qualifie ni la restauration réelle, ni PG17.11, ni la cohérence DB/Auth/Storage. Les constats antérieurs restent datés ; aucun critère de validation ni pourcentage supplémentaire n'est acquis par cette décision.
+
+#### Architecture et usage quotidien validés
+
+- Réutiliser Développement, Contrôle, Pilotage et la bibliothèque de prompts existants. PLS-DEV-006 porte le dashboard Administration ; PLS-DEV-014 garde la fiabilité du cockpit Développement : ces deux parents restent distincts.
+- Ce fichier, versionné dans GitHub, reste le Master Plan officiel. Le planning quotidien en est une projection des priorités, dépendances, blocages et prochaines actions. Une proposition ou une case cochée dans l'interface ne modifie pas automatiquement le statut officiel.
+- GitHub devient la référence commune du code : master reste stable ; develop sera constituée après rapprochement des travaux des deux postes et contrôle de publication. Supabase Cloud staging est la cible quotidienne de développement, distincte de la production ; le local reste nécessaire aux qualifications isolées.
+- Les contributions partagées (journal, suivi des missions, idées, décisions, briefs importés et métadonnées) auront à terme leur persistance Supabase après modèle approuvé et qualification. Les préférences visuelles peuvent rester locales. Réutiliser les référentiels Personas et prompts versionnés sans duplication métier inutile.
+- L'accès exige les droits Administration courants et la politique MFA qualifiée, sans contournement pour le cockpit. Conserver le sélecteur rapide des quatre espaces en développement privé, désactivé publiquement.
+- Toute observation indique source, date, environnement, périmètre et niveau de preuve, ainsi que le SHA lorsque pertinent. Distinguer déclaration humaine, lecture du code et recette réelle. Afficher « non vérifié », « indisponible » ou « périmé » : aucune donnée absente transformée en zéro, synchronisation supposée, progression ou succès fictif.
+
+#### Capacités validées et rattachements existants
+
+| Capacité | Rattachement et résultat attendu |
+| --- | --- |
+| Planning quotidien issu du Master Plan | PLS-DEV-006 / PLS-DEV-014 : priorités, dépendances, blocages et prochaine action immédiatement lisibles le matin sur les deux postes. |
+| Missions Codex, Cline, Ollama et ChatGPT | PLS-DEV-014 : outil recommandé avec motif, responsable, périmètre/fichiers attribués, statut, résultat, preuve et suite. Aucun agent lancé automatiquement. |
+| GitHub : branches, commits et synchronisation | GIT-CENTRALISATION-01 / PLS-ADM-001 : dépôt, branche, SHA observé, divergence, travaux non publiés et date de collecte ; une référence locale ancienne ne prouve pas l'état distant. |
+| Supabase Cloud staging et local | CLOUD-02 / CLOUD-SCHEMA-01 / PLS-ADM-001 : cible, schéma, migrations qualifiées/appliquées, sauvegarde/restauration et limites. Production séparée ; aucune mutation déclenchée par un simple indicateur. |
+| Journal quotidien des travaux | PLS-DEV-014 : date, auteur/outil, mission, changement, résultat et preuve. Les notes actuelles du navigateur ne constituent pas un journal partagé. |
+| Bibliothèque de prompts | Référentiel IA et bibliothèque existants, sous PLS-DEV-014 : version, outil cible et lien à la mission ; aucun secret dans les prompts partagés. |
+| Idées et décisions métier | PLS-BIZ-001 : origine, date, hypothèse/preuve, arbitrage et mission liée ; dédoublonnage et validation humaine. |
+| Versions et mises à jour des outils | PLS-ADM-001 : version installée ou déclarée distincte de la version disponible, source/date, intérêt et risques ; aucune mise à jour automatique. |
+| Coûts IA disponibles | PLS-BIZ-001 : fournisseur, période, devise, source et périmètre ; distinguer estimation/facture et abonnement/API. Afficher indisponible sans information accessible, jamais un coût nul supposé. |
+| Avancement réel des quatre espaces | PLS-DEV-006 / PLS-DEV-014 / PLS-KPI-001 : Propriétaire, Conciergerie, Artisan, Administration ; capacités persistées, partielles ou simulées, dernière recette et problèmes ouverts. Aucun pourcentage fictif. |
+| Checklist avant ouverture bêta | Chantiers sécurité/qualité existants, dont PLS-SEC-005 et SEC-MFA-01C : critère, responsable, preuve attendue/obtenue et refus restant. La checklist ne lève jamais seule le NO-GO. |
+| Brief quotidien et conversion | Référentiel IA / PLS-BIZ-001 : import manuel initial ; transformation en idée ou proposition de mission après revue, avec conservation du lien à l'actualité. |
+
+#### Brief quotidien — contenu et phases
+
+Conserver exactement cinq catégories : **PlanetLS** ; **Conciergerie et location saisonnière** ; **Intelligence artificielle** ; **Développement web : VS Code, Next.js, React, Supabase et outils IA** ; **Business, entrepreneuriat et freelance**.
+
+Chaque actualité contient un résumé de **2 à 3 phrases**, une date (publication et événement distincts si nécessaire), une source identifiable avec lien, son intérêt pour PlanetLS et une éventuelle action recommandée. Conserver la date d'import et la provenance du brief ; signaler les informations non vérifiées et ne pas inventer d'actualité pour remplir une catégorie. Une actualité interne PlanetLS cite sa preuve interne autorisée.
+
+**Phase initiale : import manuel du brief ChatGPT existant**, fourni volontairement par la propriétaire. Prévoir prévisualisation, correction, détection des doublons et validation avant enregistrement, sans secrets ni données personnelles inutiles. Le brief n'est ni lu ni importé dans cette mission. La conversion en idée ou proposition de mission conserve la source et exige une validation humaine ; elle ne change pas automatiquement les priorités ou le Master Plan.
+
+**Phase ultérieure : étude de faisabilité**, après stabilisation de l'import manuel. Établir sources autorisées, connecteurs/API réellement disponibles, droits, fréquence, coûts, confidentialité et gestion des erreurs/doublons. Ne supposer aucun accès direct aux conversations ChatGPT. Automatisation et connecteurs relèveront d'un périmètre approuvé distinct.
+
+#### Consolidation des audits acceptés — preuves conservées, non rejouées
+
+**CLOUD-CENTRALISATION-01 — 🟠 Partiel — P1 Prioritaire pour la centralisation.** Le Cloud est déjà le mode de développement par défaut ; les quatre connexions staging disposent de preuves antérieures, sans validation de tous les workflows. Réutiliser CLOUD-SCHEMA-01 : capture du 5 décembre, 76 migrations locales, 62 versions distantes, 16 locales seules dont le doublon historique inspections à ne pas rejouer. Les lots profiles, géocodage/mode de service, contrats, séjour/workflows, affectations et sollicitations restent soumis à qualification et autorisation. Welcome reste préparé avec démo en mémoire ; le pilote IA réel est désactivé ; le MFA Cloud reste à qualifier. Séparer les mémos, alertes et contributions métier à partager des préférences visuelles légitimement locales. Définir la provenance commune des indicateurs de configuration multi-postes. FIN-PROVIDER-02 et FIN-OWNER-03/PFC-FAC-02 restent les suites financières existantes.
+
+**GIT-CENTRALISATION-01 — 🟠 Partiel — P1 Prioritaire ; publication suspendue selon l'audit accepté.** Référence locale auditée : feature/planetls-p2-qualite-ux à 82e4b4ee ; 57 commits de plus que origin/master, 402 chemins différents dans l'état final, neuf commits non publiés selon les références locales et aucun commit exclusif à origin/master. Ces nombres sont datés, pas un état GitHub en temps réel. Le contrôle des 591 versions de fichiers introduites n'a détecté aucun motif de clé privée, jeton fournisseur ou JWT littéral ; il ne certifie pas l'absence exhaustive de secret. Des journaux historiques et chemins nominatifs exigent une décision de publication ; supprimer un fichier à HEAD ne l'efface pas de l'historique. Vérifier les déclenchements Vercel : deploymentBlocked dans un fichier local ne les bloque pas.
+
+Les 13 commits historiques ne doivent pas être intégrés en bloc : anciennes autorisations remplacées, déplacements composites et dépendances obsolètes restent exclus. Candidats ciblés à recadrer : accessibilité (4adf63a3), besoin anti-abus sans son ancienne implémentation non atomique (f0a0f180), reprogrammation (bd88c75e). Le besoin libre de fbe53d79 ne doit pas contourner le catalogue actuel. Les autres besoins UX/contacts/notifications restent à réévaluer dans leurs chantiers existants, sans réintroduire d'anciennes versions de fichiers.
+
+Préserver worktrees, checkpoints Cline, références de sauvegarde et FIN_PROVIDER_AUDIT_REPORT.md non suivi. Aucun archivage/suppression avant vérification des travaux uniques des deux postes. Décider du traitement des journaux (contenus explicitement acceptés ou assainissement dans une copie isolée) et vérifier GitHub/Vercel avant publication ; aucune réécriture automatique des branches partagées.
+
+#### Feuille de route unique — missions suivantes
+
+Les lots ci-dessous réutilisent les identifiants existants sans ajouter de doublons au registre structuré. Leurs statuts de réalisation ne modifient pas les statuts globaux des parents existants. L'ordre exprime les dépendances, sans déclasser les P0 ; l'inventaire Git peut avancer en lecture seule pendant la qualification sécurité.
+
+| Ordre / mission | Statut / priorité du lot | Prochaine action et condition de passage |
+| --- | --- | --- |
+| 1 — GIT-CENTRALISATION-01 / CLOUD-02 | 🟠 Partiel — P1 Prioritaire | Première action : inventaire Git en lecture seule du deuxième ordinateur et rapprochement avec 82e4b4ee. Préserver les travaux uniques, actualiser les références distantes dans une mission autorisée, vérifier Vercel et décider des artefacts historiques. Constituer ensuite develop depuis la meilleure référence validée ; publication autorisée séparément, master conservée stable. |
+| 2 — CLOUD-SCHEMA-02C / DEV-CLOUD-05C | 🟠 Partiel — P0 Critique | Terminer protection privée, restauration S0 réelle, représentativité et cohérence DB/Auth/Storage ; réutiliser les preuves synthétiques sans les présenter comme restauration réelle. |
+| 3 — PLS-SEC-005 / SEC-MFA-01C | 🟠 Partiel — P0 Critique pour SEC-MFA-01C ; PLS-SEC-005 reste ouvert P0 | Qualifier ACL/RLS profiles et droits courants ; poursuivre B4C puis B5A/B5B MFA avec secours et autorisations distinctes. Vérifier accès autorisés/refusés entre rôles/tenants et chemins serveur. Aucun cockpit partagé ouvert avant qualification de ses protections. |
+| 4 — CLOUD-SCHEMA-01 / DEV-CLOUD-05D / CLOUD-02 | 🟠 Partiel — P1 Prioritaire pour la centralisation | Après gates P0, qualifier les lots SQL existants dans leur ordre approuvé sur bases fraîche/existante représentative avant toute application ciblée autorisée. Fixer la provenance des variables et recetter les deux postes/quatre espaces. |
+| 5 — PLS-DEV-006 / PLS-DEV-014 : cadrage du centre | 🔴 À faire — P1 Prioritaire | Définir la vue du matin dans les surfaces réutilisables : planning, missions/outils, journal, prompts et checklist bêta. Définir contrats de preuve, responsabilités et fichiers sans chevauchement. Aucun deuxième Master Plan. |
+| 6 — PLS-DEV-014 / PLS-BIZ-001 : contributions et brief manuel | 🔴 À faire — P2 Important | Définir les contributions partagées et leur modèle, qualifier RLS et migrations sur bases fraîche/existante, puis réaliser progressivement la persistance et l'import manuel à cinq catégories. Lier actualité, idée et proposition après revue humaine. Toute écriture distante exige son autorisation propre. |
+| 7 — PLS-ADM-001 / PLS-KPI-001 / PLS-BIZ-001 : sources de suivi | 🔴 À faire — P2 Important pour ce lot | Ajouter progressivement observations GitHub/Supabase, versions/outils et coûts accessibles ; provenance, fraîcheur et inconnus explicites. Réutiliser l'avancement existant, sans inventer de progression ; continuer les recettes métier et financières déjà planifiées. |
+| 8 — Référentiel IA / PLS-BIZ-001 : brief automatisé | ⏸️ Reporté — P4 Évolution future pour ce lot | Étudier après validation de l'import manuel ; accès réel aux sources, permissions, budget et confidentialité à établir avant automatisation. |
+
+Choix des outils à confirmer par mission : Codex pour les qualifications sensibles ; Cline pour des lots UI/recette bornés ; Ollama pour jeux synthétiques et relectures sans secret ; ChatGPT pour cadrage et brief fourni manuellement. Aucun accès, coût ou résultat automatique supposé. Attribuer des fichiers exclusifs et confier la consolidation du pilotage à un seul responsable.
+
+**Journal des décisions du 6 décembre 2026.** La propriétaire valide le centre de pilotage progressif, les douze capacités ci-dessus, les cinq catégories du brief et son import manuel initial. GitHub porte le code et ce Master Plan ; Supabase staging portera les contributions partagées après qualification ; les préférences visuelles restent locales. Les audits sont des références datées, sans autorisation implicite de publication ou preuve de fonctionnement Cloud. Aucun nouvel arbitrage métier hors périmètre.
+
+**Périmètre et vérifications documentaires.** Uniquement ce fichier est modifié ; contrôle UTF-8 strict sans BOM, préservation du contenu antérieur et diff ciblé. Aucun test applicatif rejoué, migration, écriture Supabase, activation IA/MFA, modification applicative, commit, push, merge, déploiement ou suppression de branche. Restent à vérifier : travaux du deuxième poste, réglages distants GitHub/Vercel, gates S0/permissions/MFA, modèle partagé et RLS, sources de supervision/coûts et faisabilité d'automatisation. Les surfaces projetées ne sont pas déclarées réalisées.
+
 ### CLOUD-SCHEMA-02C — Préparation sécurisée de restauration S0 — 6 décembre 2026
 
 **🟠 Partiel — P0 Critique. S0 PARTIEL ; NO-GO distant et bêta maintenus.** Suite de 02B/05C, aucune restauration réelle, aucun accès privé Codex, aucune écriture distante. Le guide `docs/developpement-cloud-local.md`, section 02C, centralise les commandes et gates sans nouvel audit.
