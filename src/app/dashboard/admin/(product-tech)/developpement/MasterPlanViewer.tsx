@@ -1,5 +1,9 @@
 "use client";
 
+import { DailyPilot } from "./DailyPilot";
+import type { DailyReference } from "./dailyPilotModel";
+import type { PromptDocument } from "@/features/prompt-library/types";
+
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent, type ReactNode } from "react";
 import Link from "next/link";
 import {
@@ -60,6 +64,7 @@ import {
   DEVELOPER_LOG_PRIORITIES,
   DEVELOPER_LOG_STATUSES,
   type DeveloperLogComment,
+  type DeveloperLogCommit,
   type DeveloperLogDailySummary,
   type DeveloperLogEntry,
   type DeveloperLogPriority,
@@ -106,6 +111,10 @@ type MasterPlanViewerProps = {
   technicalMemory: TechnicalMemoryView;
   defaultAuthor: string;
   projectVersion: string;
+  dailyReference?: DailyReference;
+  dailyCommits?: DeveloperLogCommit[];
+  dailyPrompts?: PromptDocument[] | null;
+  initialView?: "masterPlan" | "journal" | "features";
 };
 
 type JournalTimeframe = "all" | "today" | "week" | "month";
@@ -1422,9 +1431,9 @@ function CompactCardHeader({
   );
 }
 
-export function MasterPlanViewer({ plan, journal, missionControl, roadmap, technicalMemory, defaultAuthor, projectVersion, progress, socle = EMPTY_SOCLE }: MasterPlanViewerProps) {
-  const [developmentTab, setDevelopmentTab] = useState("overview");
-  const [detailedWorkspaceOpen, setDetailedWorkspaceOpen] = useState(false);
+export function MasterPlanViewer({ plan, journal, missionControl, roadmap, technicalMemory, defaultAuthor, projectVersion, progress, socle = EMPTY_SOCLE, dailyReference, dailyCommits = [], dailyPrompts = null, initialView }: MasterPlanViewerProps) {
+  const [developmentTab, setDevelopmentTab] = useState(initialView === "features" ? "features" : initialView ? "work" : "daily");
+  const [detailedWorkspaceOpen, setDetailedWorkspaceOpen] = useState(Boolean(initialView && initialView !== "features"));
   const [spaceRequest, setSpaceRequest] = useState<{ name: string } | null>(null);
   const openFeatures = useCallback(() => setDevelopmentTab("features"), []);
   const exploreSpace = (name: string) => {
@@ -1482,15 +1491,15 @@ export function MasterPlanViewer({ plan, journal, missionControl, roadmap, techn
     missionControl: false,
     technicalMemory: false,
     roadmap: false,
-    journal: false,
-    masterPlan: false,
+    journal: initialView === "journal",
+    masterPlan: initialView === "masterPlan",
   });
   const [manualDraft, setManualDraft] = useState<ManualEntryDraft>(() => {
     const seed = createManualLogEntrySeed(projectVersion, defaultAuthor);
     return { ...seed, featuresText: "", linksText: "" };
   });
   const [pendingMasterPlanAnchor, setPendingMasterPlanAnchor] = useState<string | null>(null);
-  const [activeWorkspaceTab, setActiveWorkspaceTab] = useState<DevelopmentWorkspaceTab>("execution");
+  const [activeWorkspaceTab, setActiveWorkspaceTab] = useState<DevelopmentWorkspaceTab>(initialView === "journal" ? "journal" : initialView === "masterPlan" ? "masterPlan" : "execution");
 
   useEffect(() => {
     if (!pendingMasterPlanAnchor || !panelOpen.masterPlan) return;
@@ -2047,11 +2056,21 @@ export function MasterPlanViewer({ plan, journal, missionControl, roadmap, techn
         {!missionControl.indicatorsAvailable ? <p role="alert">Registre invalide : indicateurs indisponibles. {plan.diagnostics.errors.length ? plan.diagnostics.errors.join(" · ") : "Registre canonique absent ou vide ; les archives ne constituent pas une mesure actuelle."}</p> : null}
       <Tabs value={developmentTab} onValueChange={setDevelopmentTab}>
         <TabsList className={styles.developmentTabList} aria-label="Navigation du développement">
+          <TabsTrigger value="daily">Aujourd’hui</TabsTrigger>
           <TabsTrigger value="overview">Vue d’ensemble</TabsTrigger>
           <TabsTrigger value="features">Fonctionnalités</TabsTrigger>
           <TabsTrigger value="work">Travaux</TabsTrigger>
           <TabsTrigger value="checks">Contrôles</TabsTrigger>
         </TabsList>
+        <TabsContent value="daily" className={styles.developmentTabPanel}>
+          <DailyPilot compact plan={plan} commits={dailyCommits} prompts={dailyPrompts} reference={dailyReference ?? { observedAt: plan.updatedAt, branch: null, sha: null, synchronization: null, environment: null }} onOpen={(target) => {
+            if (target === "features") { setDevelopmentTab("features"); return; }
+            setDevelopmentTab("work");
+            setDetailedWorkspaceOpen(true);
+            setActiveWorkspaceTab(target);
+            setPanelOpen(current => ({ ...current, [target]: true }));
+          }} />
+        </TabsContent>
         <TabsContent value="overview" forceMount hidden={developmentTab !== "overview"} className={styles.developmentTabPanel}>
           <SocleSummary data={socle} onFeatures={openFeatures} onChecks={() => setDevelopmentTab("checks")} />
           <details className={styles.subfeatureDisclosure}>
@@ -2225,7 +2244,7 @@ export function MasterPlanViewer({ plan, journal, missionControl, roadmap, techn
 
             </details>
           </section>
-          <details className={styles.subfeatureDisclosure} onToggle={(event) => setDetailedWorkspaceOpen(event.currentTarget.open)}>
+          <details open={detailedWorkspaceOpen} className={styles.subfeatureDisclosure} onToggle={(event) => setDetailedWorkspaceOpen(event.currentTarget.open)}>
             <summary>Master Plan, roadmap, mémoire technique et journal</summary>
             {detailedWorkspaceOpen ? renderDetailedWorkspace() : null}
           </details>

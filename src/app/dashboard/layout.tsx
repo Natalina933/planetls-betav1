@@ -129,7 +129,7 @@ export default function DashboardLayout({
 
   const showHeaderBandeau =
     !isCompactOwnerPage &&
-    (isOwnerPage || isConciergePage || isAdminPage || isProviderPage);
+    (isOwnerPage || isConciergePage || isProviderPage);
 
   const {
     draftCount,
@@ -273,6 +273,7 @@ export default function DashboardLayout({
   ]);
 
   useEffect(() => {
+    if (isAdminPage) return;
     if (!isAuthenticated) {
       setWeather(null);
       return;
@@ -317,7 +318,7 @@ export default function DashboardLayout({
     return () => {
       cancelled = true;
     };
-  }, [isAuthenticated]);
+  }, [isAuthenticated, isAdminPage]);
 
   useEffect(() => {
     const main = mainRef.current;
@@ -389,6 +390,7 @@ export default function DashboardLayout({
   return (
     <div
       className="dashboard-root"
+      data-admin-dashboard={isAdminPage ? "" : undefined}
       data-concierge-dashboard={isConciergePage ? "" : undefined}
       data-dashboard-hero={showHeaderBandeau ? "" : undefined}
       data-concierge-home={isConciergeHome ? "" : undefined}

@@ -1,0 +1,55 @@
+.shell { display: grid; gap: 1.25rem; width: min(1280px, calc(100% - 32px)); margin: 1rem auto 2rem; min-width: 0; color: var(--color-text, #25332f); }
+.hero { border: 1px solid rgba(24, 63, 54, .16); border-radius: 24px; padding: clamp(1rem, 3vw, 2rem); background: linear-gradient(125deg, #f3f5ed, #fffaf0); }
+.hero h2 { font-size: clamp(1.7rem, 4vw, 2.7rem); margin: .4rem 0 1rem; color: #183f36; }
+.eyebrow { font-weight: 600; }
+.grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 1.25rem; align-items: start; }
+.stack { display: grid; gap: 1.25rem; min-width: 0; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+.actions a { color: #183f36; text-decoration: underline; padding: .5rem; }
+.list { padding-left: 1.25rem; margin: 0; }
+.list li { padding: .75rem 0 1rem; border-bottom: 1px solid rgba(24, 63, 54, .12); }
+.shell h3 { margin: 0; font-size: 1.2rem; }
+.shell h4 { margin: .5rem 0; }
+.shell p, .shell li { line-height: 1.6; overflow-wrap: anywhere; }
+.meta { font-size: .85rem; color: #52635c; }
+.list label { display: grid; gap: .4rem; font-weight: 600; }
+.list select { width: 100%; max-width: 18rem; padding: .65rem; border: 1px solid #758a7e; border-radius: 8px; background: white; color: #25332f; font: inherit; }
+.facts { display: grid; gap: .35rem; }
+.facts dt { font-weight: 600; }
+.facts dd { margin: 0 0 .6rem; overflow-wrap: anywhere; }
+.brief { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: .75rem; }
+.brief section { padding: .75rem; border: 1px solid #d5ded6; border-radius: 12px; }
+.table { overflow-x: auto; max-width: 100%; margin-bottom: 1rem; }
+.table table { border-collapse: collapse; min-width: 1100px; font-size: .85rem; }
+.table th, .table td { border: 1px solid #d5ded6; padding: .65rem; text-align: left; vertical-align: top; min-width: 150px; }
+.shell details { margin-top: 1rem; }
+.shell summary { cursor: pointer; font-weight: 600; }
+.prompt { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; font-size: .85rem; }
+.shell :focus-visible { outline: 3px solid #9a6b22; outline-offset: 3px; }
+.compact { width: 100%; margin: 0; gap: .75rem; }
+.compact .hero { border-radius: 12px; padding: .8rem 1rem; }
+.compact .hero h2 { font-size: 1.35rem; margin: .2rem 0; }
+.compact p { margin: .35rem 0; }
+.compact article { gap: .35rem; }
+.compact article > header { padding: .75rem 1rem .25rem; }
+.compact article > div { padding: .25rem 1rem .8rem; }
+.compact .grid, .compact .stack { gap: .75rem; }
+.compact .list li { padding: .5rem 0; }
+.compact .list h4 { font-size: .95rem; }
+.compact .facts { grid-template-columns: minmax(7rem, .8fr) minmax(0, 1.2fr); font-size: .85rem; }
+.compact .facts dd { margin: 0; }
+.compact details { margin-top: .5rem; }
+.compact summary { font-size: .9rem; }
+.nextAction { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.compact :target { scroll-margin-top: 1rem; }
+@media (max-width: 900px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 480px) { .shell { width: calc(100% - 16px); } .actions > * { max-width: 100%; } }
+
+/* Accueil Administration : raccourcis homogènes et surfaces allégées. */
+.compact article { box-shadow: none; border-radius: 10px; border-color: #d5ded6; }
+.compact .hero { border: 0; background: #f3f5ed; }
+.actions > * { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: .6rem .85rem; border: 1px solid #758a7e; border-radius: 8px; background: #fffaf0; color: #183f36; font: inherit; font-size: .85rem; font-weight: 600; text-decoration: none; box-shadow: none; }
+.technicalIndicators { display: grid; gap: .4rem; font-size: .85rem; }
+.technicalIndicators span { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem .75rem; }
+.technicalIndicators small { color: #52635c; }
+@media (max-width: 480px) { .compact { width: 100%; } .actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .4rem; } .actions > * { text-align: center; } }

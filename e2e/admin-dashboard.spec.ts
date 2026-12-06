@@ -17,7 +17,9 @@ test("admin dashboard remains readable across reference viewports", async ({ pag
 
   await loginAdmin(page);
   await page.goto("/dashboard/admin", { waitUntil: "domcontentloaded" });
-  await expect(page.getByRole("heading", { name: "Aujourd'hui sur PlanetLS", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Administration", exact: true })).toBeVisible();
+  await page.getByRole("tab", { name: "Activité de la plateforme" }).click();
+  await page.getByText("Analyses détaillées existantes", { exact: true }).click();
   const sidebar = page.getByRole("complementary", { name: "Sidebar", exact: true, includeHidden: true });
   const menu = page.getByRole("button", { name: "Ouvrir ou fermer le menu", exact: true });
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -48,7 +50,9 @@ test("admin dashboard remains readable across reference viewports", async ({ pag
   ]) {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     await page.reload({ waitUntil: "domcontentloaded" });
-    await expect(page.getByRole("heading", { name: "Aujourd'hui sur PlanetLS", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Administration", exact: true })).toBeVisible();
+    await page.getByRole("tab", { name: "Activité de la plateforme" }).click();
+    await page.getByText("Analyses détaillées existantes", { exact: true }).click();
     await expect(page.locator("table").first()).toBeVisible();
     await expect
       .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))

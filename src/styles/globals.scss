@@ -25,3 +25,11 @@ body[data-concierge-contrast="high"] textarea:focus-visible {
   outline: 3px solid #1d4ed8;
   outline-offset: 3px;
 }
+
+/* Administration uniquement : lisibilité du shell sans toucher aux autres espaces. */
+.dashboard-root[data-admin-dashboard] {
+  > .dashboard-main > header { color: #183f36; }
+  > .dashboard-main > header a, > .dashboard-main > header button { color: #183f36; }
+  > .dashboard-main > header span { color: #183f36; }
+  footer a { color: #183f36; text-decoration: underline; }
+}

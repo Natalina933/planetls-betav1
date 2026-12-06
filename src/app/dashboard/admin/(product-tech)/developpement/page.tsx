@@ -13,6 +13,8 @@ import { buildMissionControlView, type MissionControlHealthCard } from "./missio
 import { buildRoadmapView } from "./roadmap";
 import { buildTechnicalMemoryView } from "./technicalMemory";
 import styles from "./page.module.scss";
+import type { DailyReference } from "./dailyPilotModel";
+import { loadPromptLibrary } from "@/server/prompt-library";
 
 export const dynamic = "force-dynamic";
 
@@ -300,8 +302,10 @@ async function _collectProjectAdvisorSignals(): Promise<{
   };
 }
 
-export default async function DevelopmentPage() {
+export default async function DevelopmentPage({ searchParams }: { searchParams: Promise<{ vue?: string | string[] }> }) {
   const session = await requireAdminAccess();
+  const { vue } = await searchParams;
+  const initialView = vue === "masterPlan" || vue === "journal" || vue === "features" ? vue : undefined;
 
   const masterPlanPath = path.join(process.cwd(), "docs", "master-plan-planetls.md");
   const packageJsonPath = path.join(process.cwd(), "package.json");
@@ -314,6 +318,18 @@ export default async function DevelopmentPage() {
     getSupabaseHealth(),
   ]);
   const plan = parseMasterPlan(markdown, stats.mtime.toISOString());
+  // Local tracking refs only: no fetch or remote API request.
+  const synchronization = await execFileAsync("git", ["rev-list", "--left-right", "--count", "HEAD...@{upstream}"], { cwd: process.cwd(), timeout: 3000 })
+    .then(({ stdout }) => {
+      const match = /^(\d+)\s+(\d+)\s*$/.exec(stdout);
+      return match ? { ahead: Number(match[1]), behind: Number(match[2]) } : null;
+    }).catch(() => null);
+  const dailyReference: DailyReference = {
+    observedAt: new Date().toISOString(), branch: gitData.branch,
+    sha: gitData.commits[0]?.sha ?? null, synchronization,
+    environment: process.env.PLANETLS_DEV_MODE === "cloud" ? "cloud" : process.env.PLANETLS_DEV_MODE === "local" ? "local" : null,
+  };
+  const dailyPrompts = await loadPromptLibrary().then(payload => payload.prompts).catch(() => null);
   const [functionalReference, launchArbitration] = await Promise.all([
     fs.readFile(path.join(process.cwd(), "docs", "planetls-progress-functional-reference.md"), "utf8").catch(() => ""),
     fs.readFile(path.join(process.cwd(), "docs", "planetls-progress-launch-arbitration.md"), "utf8").catch(() => ""),
@@ -354,10 +370,10 @@ export default async function DevelopmentPage() {
   return (
     <>
       <header className={styles.developmentOverviewHeader}>
-        <h1>Développement PlanetLS</h1>
-        <p>L’essentiel du projet : avancement, fonctionnalités, travaux prioritaires et contrôles.</p>
+        <h1>Pilotage quotidien PlanetLS</h1>
+        <p>Votre point du matin, puis les vues de développement et les contrôles existants.</p>
       </header>
-      <MasterPlanViewer plan={plan} journal={journal} missionControl={missionControl} roadmap={roadmap} technicalMemory={technicalMemory} defaultAuthor={defaultAuthor} projectVersion={projectVersion} progress={spaceProgress} socle={socle} />
+      <MasterPlanViewer plan={plan} journal={journal} missionControl={missionControl} roadmap={roadmap} technicalMemory={technicalMemory} defaultAuthor={defaultAuthor} projectVersion={projectVersion} progress={spaceProgress} socle={socle} dailyReference={dailyReference} dailyCommits={gitData.commits} dailyPrompts={dailyPrompts} initialView={initialView} />
     </>
   );
 }
