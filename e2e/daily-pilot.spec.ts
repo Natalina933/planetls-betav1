@@ -9,7 +9,7 @@ test("pilotage quotidien : rendu réel desktop, tablette et mobile sans service 
     await page.setViewportSize({ width, height: 1000 });
     await expect(page.getByRole("heading", { name: "Aujourd’hui, sur PlanetLS" })).toBeVisible();
     await expect(page.getByText("NO-GO bêta", { exact: true })).toBeVisible();
-    await expect(page.locator("select")).toHaveCount(6);
+    await expect(page.getByLabel("Priorité personnelle")).toBeVisible();
     await expect(page.getByRole("heading", { name: "Aucune actualité disponible." })).toHaveCount(0);
     await expect(page.getByText("Aucune actualité disponible.", { exact: true })).toHaveCount(5);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);

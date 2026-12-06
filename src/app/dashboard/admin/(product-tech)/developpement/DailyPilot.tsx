@@ -8,6 +8,10 @@ import type { DeveloperLogCommit } from "./developerLog";
 import type { PromptDocument } from "@/features/prompt-library/types";
 import { buildDailyPilot, DAILY_BRIEF_CATEGORIES, DAILY_TOOLS, suggestDailyTool, type DailyReference, type DailyTool } from "./dailyPilotModel";
 import styles from "./DailyPilot.module.scss";
+import { assignTask, assignmentConflicts, transitionTask, canTransition, rankRecommendations, prepareCarryOver, DAILY_PRIORITY_LABELS, type PlanningTask, type WorkDay, type PlanningActor, type PlanningPriority, type DeclaredScope, type PlanningStatus } from "./dailyPlanning";
+
+const actors: PlanningActor[] = ["Codex", "Cline", "Ollama", "ChatGPT/Doty", "Nat"];
+const statusLabels: Record<PlanningStatus, string> = { todo: "À faire", in_progress: "En cours", review: "À vérifier", completed: "Terminée", blocked: "Bloquée", deferred: "Reportée", cancelled: "Annulée" };
 
 export type DailyPilotData = {
   plan: MasterPlanView;
@@ -24,6 +28,28 @@ type Props = DailyPilotData & {
 export function DailyPilot({ plan, commits, reference, prompts, onOpen, compact = false, showLaunchBadge = true }: Props) {
   const daily = buildDailyPilot(plan, commits, reference.observedAt);
   const [tools, setTools] = useState<Record<string, DailyTool>>({});
+  const [tasks, setTasks] = useState<PlanningTask[]>([]);
+  const [day, setDay] = useState<WorkDay>(() => ({ date: daily.today, timeZone: "Europe/Paris", entries: [], carryHistory: [], summary: null }));
+  const [error, setError] = useState("");
+  const [weekdays, setWeekdays] = useState<number[]>([0, 1, 2, 3, 4, 5, 6]);
+  const [showCarry, setShowCarry] = useState(false);
+  const completedRefs = daily.valid ? plan.registryItems.filter(item => item.status === "COMPLETED").flatMap(item => [item.id, item.trackingId]) : [];
+  for (const entry of day.entries) if (entry.status === "completed") {
+    completedRefs.push(entry.taskId);
+    const ref = tasks.find(task => task.id === entry.taskId)?.masterPlanRef;
+    if (ref) completedRefs.push(ref);
+  }
+  const ranked = rankRecommendations(tasks, completedRefs);
+  const perform = (operation: () => void) => {
+    try { operation(); setError(""); } catch (failure) { setError(failure instanceof Error ? failure.message : "Action impossible."); }
+  };
+  const selectTask = (task: PlanningTask) => {
+    if (tasks.some(current => current.id === task.id)) return;
+    setTasks(current => [...current, task]);
+    setDay(current => ({ ...current, entries: [...current.entries, { taskId: task.id, status: "todo", scopes: [], assignments: [], tests: [], commits: [], notes: [] }] }));
+    setError("");
+  };
+  const carry = showCarry && weekdays.length ? prepareCarryOver(day, { weekdays, includedDates: [], excludedDates: [] }) : null;
   const openDisclosure = (id: string) => {
     const element = document.getElementById(id);
     if (element instanceof HTMLDetailsElement) element.open = true;
@@ -35,6 +61,7 @@ export function DailyPilot({ plan, commits, reference, prompts, onOpen, compact 
     return <li key={item.id}>
       <p className={styles.meta}>{item.id} · {item.priorityLabel} · {item.statusLabel}</p>
       <h4>{item.title}</h4><p className={compact ? styles.nextAction : undefined}>{item.nextAction || "Prochaine action non renseignée."}</p>
+      {(["P0", "P1", "P2", "P3"] as string[]).includes(item.priority) ? <Button variant="secondary" disabled={tasks.some(task => task.id === item.id)} onClick={() => selectTask({ id: item.id, title: item.title, origin: "master_plan", masterPlanRef: item.id, priority: item.priority as PlanningPriority, dependencies: item.dependencies, scopes: [] })}>{tasks.some(task => task.id === item.id) ? "Déjà sélectionnée" : `Sélectionner ${item.id}`}</Button> : <p>Priorité hors P0–P3 : sélection locale indisponible.</p>}
       <details open={!compact}><summary>Détails et outil proposé · {tools[item.id] ?? suggestion.tool}</summary>
         <p>{item.nextAction}</p>
         {item.blocker ? <p><strong>Blocage :</strong> {item.blocker}</p> : null}
@@ -62,7 +89,72 @@ export function DailyPilot({ plan, commits, reference, prompts, onOpen, compact 
       <a href="#daily-prompts" onClick={event => { event.preventDefault(); openDisclosure("daily-prompts"); }}>Bibliothèque de prompts</a>
       <a href="#daily-configurations" onClick={event => { event.preventDefault(); openDisclosure("daily-configurations"); }}>Configurations et lancement</a>
     </nav>
-    <Card><CardHeader><h3>Planning sélectionné pour aujourd’hui</h3></CardHeader><CardBody><p>Aucun planning partagé disponible. Aucune mission sélectionnée pour aujourd’hui n’est attestée.</p><p className={styles.meta}>Emplacement réservé à la future sélection partagée ; les recommandations ci-dessous ne constituent pas un planning validé.</p></CardBody></Card>
+    <Card><CardHeader><h3>Planning sélectionné pour aujourd’hui</h3></CardHeader><CardBody>
+      <p><strong>Aperçu local temporaire · {day.date} · Europe/Paris</strong></p>
+      <p>Aucun planning partagé disponible. Données en mémoire uniquement : perdues au rechargement, en quittant cette vue ou à la fermeture. Aucune synchronisation entre comptes, onglets ou postes. Ne saisissez aucune donnée sensible.</p>
+      <p>Le statut quotidien ne modifie jamais le statut officiel du Master Plan. Aucun agent externe n’est lancé ou surveillé ; seuls les périmètres déclarés sont comparés.</p>
+      <p role="status" aria-live="polite">{day.entries.length} tâche(s) sélectionnée(s) · {day.entries.filter(entry => entry.status === "completed").length} terminée(s) · {day.entries.filter(entry => entry.status === "in_progress").length} en cours · {day.entries.filter(entry => entry.status === "blocked").length} bloquée(s)</p>
+      {error ? <p role="alert">{error}</p> : null}
+      <form className={styles.planningForm} onSubmit={event => {
+        event.preventDefault(); const form = event.currentTarget; const data = new FormData(form);
+        const title = String(data.get("title") ?? "").trim();
+        if (!title) { setError("Titre personnel requis."); return; }
+        selectTask({ id: `personal-${crypto.randomUUID()}`, title, origin: "personal", priority: String(data.get("priority")) as PlanningPriority, dependencies: [], scopes: [] }); form.reset();
+      }}>
+        <label>Tâche personnelle<input name="title" required maxLength={200} /></label>
+        <label>Priorité personnelle<select name="priority" defaultValue="P2">{Object.entries(DAILY_PRIORITY_LABELS).map(([key, label]) => <option key={key} value={key}>{key} · {label}</option>)}</select></label>
+        <Button type="submit" variant="secondary">Ajouter la tâche personnelle</Button>
+      </form>
+      {!tasks.length ? <p>Aucune tâche sélectionnée. Choisissez une recommandation ci-dessous ou ajoutez une tâche personnelle.</p> : null}
+      <ol className={styles.list}>{ranked.map(({ task, blockedBy }) => {
+        const entry = day.entries.find(item => item.taskId === task.id)!;
+        const official = task.masterPlanRef ? plan.registryItems.find(item => item.id === task.id) : null;
+        const dependencyBlocked = blockedBy.length > 0 || Boolean(official?.blocker);
+        return <li key={task.id}>
+          <h4>{task.title}</h4><p>{task.priority} · {DAILY_PRIORITY_LABELS[task.priority]} · {task.origin === "personal" ? "Tâche personnelle hors Master Plan" : `Référence Master Plan : ${task.masterPlanRef}`}</p>
+          {official ? <p>Statut officiel : {official.statusLabel} (inchangé)</p> : null}
+          <p>Statut quotidien : <strong>{statusLabels[entry.status]}</strong> · Affectation : {entry.actor ?? "Non affectée"}</p>
+          <p>Dépendances : {task.dependencies.join(", ") || "aucune déclarée"}. {blockedBy.length ? `Dépendances non terminées ou inconnues : ${blockedBy.join(", ")}. Activation bloquée.` : ""}</p>
+          {official?.blocker ? <p>Blocage officiel : {official.blocker}. Activation bloquée.</p> : null}
+          {entry.blockedReason ? <p>Motif local : {entry.blockedReason}</p> : null}
+          <form className={styles.planningForm} aria-label={`Affectation de ${task.title}`} onSubmit={event => {
+            event.preventDefault(); const data = new FormData(event.currentTarget);
+            perform(() => {
+              const scopes: DeclaredScope[] = String(data.get("scopes") ?? "").split("\n").map(line => line.trim()).filter(Boolean).map(line => ({ kind: line.endsWith("/") || line.endsWith("\\") ? "directory" : "file", path: line }));
+              const conflicts = assignmentConflicts(day, { ...entry, scopes, actor: String(data.get("actor")) as PlanningActor, status: "in_progress" });
+              if (conflicts.length) throw new Error(`Affectation incompatible avec : ${conflicts.map(id => tasks.find(task => task.id === id)?.title ?? id).join(", ")}.`);
+              setDay(assignTask(day, task.id, String(data.get("actor")) as PlanningActor, scopes, "Nat", new Date().toISOString()));
+            });
+          }}>
+            <label>Agent ou personne<select name="actor" defaultValue={entry.actor ?? "Nat"}>{actors.map(actor => <option key={actor}>{actor}</option>)}</select></label>
+            <label>Périmètres déclarés<textarea name="scopes" rows={3} defaultValue={entry.scopes.map(scope => scope.path + (scope.kind === "directory" ? "/" : "")).join("\n")} placeholder={"src/composant.tsx\nsrc/dossier/"} /></label>
+            <p className={styles.meta}>Un chemin relatif par ligne ; terminer un dossier par /. Sans périmètre, aucun contrôle de conflit fiable. Globs interdits.</p>
+            <Button type="submit" variant="secondary" disabled={["completed", "cancelled", "deferred"].includes(entry.status)}>Appliquer l’affectation</Button>
+          </form>
+          <form className={styles.planningForm} aria-label={`Statut de ${task.title}`} onSubmit={event => {
+            event.preventDefault(); const data = new FormData(event.currentTarget);
+            perform(() => {
+              const status = String(data.get("status")) as PlanningStatus;
+              if ((status === "in_progress" || status === "review" || status === "completed") && dependencyBlocked) throw new Error("Activation ou clôture refusée : dépendance ou blocage officiel non résolu.");
+              const conflicts = assignmentConflicts(day, { ...entry, status });
+              if (conflicts.length) throw new Error(`Activation incompatible avec : ${conflicts.map(id => tasks.find(task => task.id === id)?.title ?? id).join(", ")}.`);
+              setDay(transitionTask(day, task.id, status, String(data.get("reason") ?? "")));
+            });
+          }}>
+            <label>Nouveau statut quotidien<select name="status" defaultValue=""><option value="" disabled>Choisir une transition</option>{(Object.keys(statusLabels) as PlanningStatus[]).filter(status => canTransition(entry.status, status)).map(status => <option key={status} value={status}>{statusLabels[status]}</option>)}</select></label>
+            <label>Motif de blocage<input name="reason" maxLength={500} /></label>
+            <Button type="submit" variant="secondary" disabled={!Object.keys(statusLabels).some(status => canTransition(entry.status, status as PlanningStatus))}>Appliquer le statut</Button>
+          </form>
+        </li>;
+      })}</ol>
+      <details><summary>Aperçu du report au prochain jour de travail</summary>
+        <fieldset><legend>Jours de travail (tous sélectionnés par défaut, à adapter)</legend>{["Dimanche", "Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi"].map((label, index) => <label key={label} className={styles.workday}><input type="checkbox" checked={weekdays.includes(index)} onChange={event => setWeekdays(current => event.target.checked ? [...current, index] : current.filter(value => value !== index))} />{label}</label>)}</fieldset>
+        <Button variant="secondary" disabled={!weekdays.length} onClick={() => setShowCarry(true)}>Prévisualiser le report</Button>
+        {!weekdays.length ? <p>Choisissez au moins un jour de travail.</p> : null}
+        {carry ? <div role="status"><p>Simulation vers le {carry.date} : {carry.entries.length} tâche(s) inachevée(s).</p><ul>{carry.entries.map(entry => <li key={entry.taskId}>{tasks.find(task => task.id === entry.taskId)?.title} · {statusLabels[entry.status]}</li>)}</ul></div> : null}
+        <p>Aucun report automatique persistant. La journée actuelle reste inchangée et cet aperçu ne crée pas de planning sauvegardé.</p>
+      </details>
+    </CardBody></Card>
     <div className={styles.grid}>
       <Card><CardHeader><h3>Priorités recommandées par le registre officiel</h3></CardHeader><CardBody>
         <p className={styles.meta}>{compact ? "Registre officiel · priorité décroissante · sélection du jour à valider. Les fiches peuvent être anciennes." : "Source : registre structuré du Master Plan. Ordre par priorité ; sélection à valider selon les dépendances, sans planification automatique. Certaines fiches sont anciennes : leur date de révision ne constitue pas une preuve d’exécution récente."}</p>

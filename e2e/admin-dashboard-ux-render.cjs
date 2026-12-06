@@ -6,7 +6,7 @@ const ts = require("typescript");
 const sass = require("sass");
 const { execFileSync } = require("node:child_process");
 const root = process.cwd();
-exports.buildAdminUx = (before = false) => {
+exports.buildAdminUx = (before = false, daily = false) => {
   const modules = [], ids = new Map(), css = [];
   function resolve(base) {
     for (const file of [base, base + ".tsx", base + ".ts", base + ".js", base + ".cjs", path.join(base, "index.ts"), path.join(base, "index.tsx"), path.join(base, "index.js")]) {
@@ -44,12 +44,12 @@ exports.buildAdminUx = (before = false) => {
   }
   const react = add(require.resolve("react"));
   const dom = add(require.resolve("react-dom/client"));
-  const component = add(resolve(path.join(root, before ? "src/app/dashboard/admin/page.tsx" : "src/app/dashboard/admin/AdminWorkspace.tsx")));
+  const component = add(resolve(path.join(root, daily ? "src/app/dashboard/admin/(product-tech)/developpement/DailyPilot.tsx" : before ? "src/app/dashboard/admin/page.tsx" : "src/app/dashboard/admin/AdminWorkspace.tsx")));
   let props = {};
   if (!before) {
     const helper = require("./daily-pilot-render.cjs");
     props = helper.dailyPilotFixture();
   }
-  const script = `(function(){var process={env:{NODE_ENV:'production'}};var modules=[${modules.map(code => `function(module,exports,__r){${code}\n}`).join(",")}],cache={};function __r(id){if(cache[id])return cache[id].exports;var m=cache[id]={exports:{}};modules[id](m,m.exports,__r);return m.exports;}__r(${dom}).createRoot(document.getElementById('root')).render(__r(${react}).createElement(__r(${component}).${before ? "default" : "AdminWorkspace"},${JSON.stringify(props)}));})();`;
+  const script = `(function(){var process={env:{NODE_ENV:'production'}};var modules=[${modules.map(code => `function(module,exports,__r){${code}\n}`).join(",")}],cache={};function __r(id){if(cache[id])return cache[id].exports;var m=cache[id]={exports:{}};modules[id](m,m.exports,__r);return m.exports;}__r(${dom}).createRoot(document.getElementById('root')).render(__r(${react}).createElement(__r(${component}).${daily ? "DailyPilot" : before ? "default" : "AdminWorkspace"},Object.assign(${JSON.stringify(props)},${daily ? "{onOpen:()=>{}}" : "{}"})));})();`;
   return { script, html: `<!doctype html><html lang="fr"><meta charset="utf-8"><base href="http://planetls.test/"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${fs.readFileSync("src/styles/tokens/tokens.css", "utf8")}body{margin:0;background:#f8f6f1;font-family:Arial,sans-serif}*{box-sizing:border-box}${css.join("\n")}</style><body><div id="root"></div></body></html>` };
 };
