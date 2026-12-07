@@ -305,16 +305,23 @@ function spaceTrackingFixture(spaceTracking?: unknown) {
     '\x60\x60\x60json\n' + JSON.stringify({ version: 1, items: [item] }) + '\n\x60\x60\x60';
 }
 
-test("spaceTracking preserves the four real properties of all 58 entries without changing other projections", async () => {
+test("spaceTracking preserves the source registry entries without changing other projections", async () => {
   const markdown = await readFile(new URL("../../docs/master-plan-planetls.md", import.meta.url), "utf8");
   const block = [...markdown.matchAll(/\x60{3}json\s*([\s\S]*?)\x60{3}/g)]
     .find((match) => match[1].includes('"PLS-DEV-001"'));
   assert.ok(block);
-  const raw = JSON.parse(block[1]) as { version: number; items: Array<Record<string, unknown>> };
+  const raw = JSON.parse(block[1]) as { version: number; items: Array<{ id: string } & Record<string, unknown>> };
   const plan = parseMasterPlan(markdown, "2026-11-14T12:00:00Z");
   assert.equal(plan.diagnostics.errors.length, 0);
-  assert.equal(plan.registryItems.length, 58);
-  assert.equal(new Set(plan.registryItems.map((item) => item.id)).size, 58);
+  const sourceIds = raw.items.map((item) => item.id);
+  const projectedIds = plan.registryItems.map((item) => item.id);
+  const uniqueIds = new Set(projectedIds);
+  assert.equal(uniqueIds.size, projectedIds.length);
+  assert.deepEqual(projectedIds.sort(), sourceIds.sort());
+  for (let number = 1; number <= 12; number++) {
+    const id = `PLS-GES-${String(number).padStart(3, "0")}`;
+    assert.ok(uniqueIds.has(id), `Référence manquante : ${id}`);
+  }
   for (const item of plan.registryItems) {
     const source = raw.items.find((entry) => entry.id === item.id);
     assert.ok(source);

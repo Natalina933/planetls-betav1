@@ -79,6 +79,17 @@ Contrôle commun proposé : **identité authentifiée + rôle métier courant + 
 
 Les API doivent refuser le contournement du client sur création/import/réactivation de logements, services premium, exports, publication, collaborateurs et consommation IA. Décompte de parc, couverture incluse et réservation de quota dans des transactions ; serveur + RLS adaptés, jamais uniquement bouton caché. Les parcours service-role imposent explicitement l’isolation ; aucun secret au navigateur. Les sessions Auth.js ne sont pas assimilées à un JWT Supabase. Administration et actions de support restent sous les protections MFA existantes ; MFA obligatoire indisponible = refus, pas de dérogation commerciale.
 
+### PlanetLS Gestion — Principes validés le 7 décembre 2026
+
+| Offre ou principe | Arbitrage validé | Reste à arbitrer |
+| --- | --- | --- |
+| Gestion Free, Pro, Business | Prévoir ces trois niveaux pour le module transversal destiné aux propriétaires, conciergeries et artisans. | Tarifs, quotas, répartition des fonctions, éligibilité détaillée et périmètre de lancement. |
+| Gestion indépendante | Prévoir la possibilité d’une offre autonome reliée au socle PlanetLS. | Conditions d’activation, cumul éventuel, tarification et calendrier. |
+| Accès et données | Contrôler séparément le rôle, les droits sur le logement, la mission et le workspace, les autorisations comptables et le droit commercial. L’accès comptable est autorisé explicitement, en lecture seule, limité et révocable. | Modèle de couverture et d’abonnement, cycle de vie, conservation et qualification serveur/RLS. |
+| Règlements | Les achats, affectations, remboursements et règlements sont suivis séparément. Prestations et remboursements sont réglés directement, conformément à ARB-04. | Parcours commercial, rapprochement et contrôles de lancement. |
+
+Conception validée sous GES-01. GES-12 porte la qualification commerciale future avec PLS-BILL-001. Aucune offre Gestion n’est activée et la conception ne change ni les offres déjà arbitrées ni le périmètre de la première bêta. [Conception PlanetLS Gestion](conception-planetls-gestion.md)
+
 ## 5. Cycle de vie proposé et décisions restant ouvertes
 
 Les règles « validées » ci-dessous viennent du Master Plan ; les autres sont des propositions techniques ou des arbitrages non pris. Aucun délai de grâce, prorata ou durée de conservation inventé.
