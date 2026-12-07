@@ -1788,3 +1788,10 @@ body.dark {
     &:has(> .dashboard-main.no-sidebar) { --concierge-sidebar-column: 72px; }
   }
 }
+
+@media (max-height: 800px) {
+  .owner-housing-shortcuts > nav {
+    padding-block: 0;
+    column-gap: var(--ds-space-2);
+  }
+}

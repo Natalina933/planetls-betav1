@@ -570,7 +570,7 @@ export default function DashboardLayout({
 
         {isOwnerPage && pathname !== "/dashboard/owner" ? (
           isCompactOwnerPage ? (
-            <div className="owner-business-shortcuts">
+            <div className={pathname === "/dashboard/owner/logements" ? "owner-business-shortcuts owner-housing-shortcuts" : "owner-business-shortcuts"}>
               <DashboardBottomNav
                 items={ownerBottomNavItems}
                 ariaLabel="Navigation propriétaire"

@@ -50,6 +50,10 @@ function formatStayRange(stay: HousingStay) {
   return `${start} – ${end}`;
 }
 
+function normalizeHousingSearch(value: string) {
+  return value.trim().normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("fr");
+}
+
 export default function OwnerHousingOverview(props: Props) {
   const [search, setSearch] = useState("");
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -95,11 +99,11 @@ export default function OwnerHousingOverview(props: Props) {
     () => now === 0 ? new Map<string, HousingStay>() : getUpcomingHousingStays(stays, now),
     [stays, now],
   );
-  const normalized = search.trim().toLocaleLowerCase("fr");
+  const normalized = normalizeHousingSearch(search);
   const items = useMemo(
     () =>
       props.visibleLogements.filter((item) =>
-        `${item.nom_logement} ${item.ville ?? ""}`.toLocaleLowerCase("fr").includes(normalized),
+        normalizeHousingSearch(`${item.nom_logement} ${item.ville ?? ""}`).includes(normalized),
       ),
     [normalized, props.visibleLogements],
   );
@@ -136,7 +140,7 @@ export default function OwnerHousingOverview(props: Props) {
                 ? "Dates indisponibles"
                 : stay
                   ? formatStayRange(stay)
-                  : "Aucun séjour à venir chargé"}
+                  : "Aucun séjour à venir dans les résultats"}
           </strong>
         </div>
       </div>
@@ -147,7 +151,7 @@ export default function OwnerHousingOverview(props: Props) {
     <Link
       href={props.addHref}
       className={styles.addCard}
-      aria-label="Votre parc Ajouter un logement"
+      aria-label="Ajouter un logement"
     >
       <span className={styles.addSymbol}>
         <Plus aria-hidden="true" />
@@ -183,10 +187,11 @@ export default function OwnerHousingOverview(props: Props) {
             )}
           </p>
         </div>
-        {!isEmptyPark && <ButtonLink href={props.addHref} variant="primary" className={styles.primaryAction}>
-          <Plus size={17} aria-hidden="true" />
-          Ajouter un logement
-        </ButtonLink>}
+        <div className={styles.headerActions}>
+          {!isDataUnavailable && !isEmptyPark && (
+            <a href="#housing-register-title" className={styles.textLink}>Voir le registre <ArrowRight size={14} aria-hidden="true" /></a>
+          )}
+        </div>
       </header>
 
       {!isDataUnavailable && props.total > 0 ? (
@@ -208,11 +213,6 @@ export default function OwnerHousingOverview(props: Props) {
                         ? "logements nécessitent une correction"
                         : "Aucune fiche à finaliser"}
                   </strong>
-                  <span>
-                    {props.reviewCount > 0
-                      ? "Consultez les informations à compléter."
-                      : "Les fiches de votre parc sont à jour."}
-                  </span>
                 </div>
               </div>
               {props.reviewPreview ? (
@@ -290,51 +290,10 @@ export default function OwnerHousingOverview(props: Props) {
         </div>
       ) : null}
 
-      <section className={styles.upcoming} aria-labelledby="upcoming-title">
-        <div className={styles.upcomingHeading}>
-          <h2 id="upcoming-title">Prochains séjours</h2>
-          <p>Les dates liées à votre parc</p>
-        </div>
-        {staysError ? (
-          <div className={styles.railFeedback} role="status">
-            <span>Les dates des séjours sont indisponibles.</span>
-            <Button variant="secondary" size="sm" onClick={() => {
-              setStaysLoading(true);
-              setStaysError(false);
-              setStayRefresh((value) => value + 1);
-            }}>
-              Réessayer les séjours
-            </Button>
-          </div>
-        ) : staysLoading ? (
-          <div className={styles.staySkeletons} aria-label="Chargement des prochains séjours" role="status">
-            <span /><span /><span />
-          </div>
-        ) : upcomingStayItems.length > 0 ? (
-          <div className={styles.stayRail}>
-            {upcomingStayItems.map(({ stay, housing }) => (
-              <Link key={`${housing.id}-${stay.check_in_at}`} href={`/dashboard/owner/logements/${housing.id}`} className={styles.stayItem}>
-                <strong>{formatDateValue(stay.check_in_at, { day: "numeric", month: "short" })}</strong>
-                <span>{housing.nom_logement}</span>
-                <small>{formatStayRange(stay)}</small>
-              </Link>
-            ))}
-          </div>
-        ) : (
-          <div className={styles.upcomingEmpty}>
-            <span className={styles.calendarMark}><CalendarDays size={15} aria-hidden="true" /></span>
-            <span>Aucun séjour à venir chargé</span>
-          </div>
-        )}
-        <Link href="/dashboard/owner/planning" className={styles.textLink}>
-          Voir le planning <ArrowRight size={14} aria-hidden="true" />
-        </Link>
-      </section>
-
       {!isEmptyPark && !props.error && <section className={styles.register} aria-labelledby="housing-register-title">
         <div className={styles.registerHead}>
           <div>
-            <h2 id="housing-register-title">Tous les logements</h2>
+            <h2 id="housing-register-title" tabIndex={-1}>Tous les logements</h2>
           </div>
           {!props.loading && <span className={styles.registerCount} role="status">{items.length} logement{items.length > 1 ? "s" : ""} affiché{items.length > 1 ? "s" : ""}</span>}
         </div>
@@ -407,6 +366,46 @@ export default function OwnerHousingOverview(props: Props) {
           </div>
         )}
       </section>}
+
+      <section className={styles.upcoming} aria-labelledby="upcoming-title">
+        <div className={styles.upcomingHeading}>
+          <h2 id="upcoming-title">Prochains séjours</h2>
+        </div>
+        {staysError ? (
+          <div className={styles.railFeedback} role="status">
+            <span>Les dates des séjours sont indisponibles.</span>
+            <Button variant="secondary" size="sm" onClick={() => {
+              setStaysLoading(true);
+              setStaysError(false);
+              setStayRefresh((value) => value + 1);
+            }}>
+              Réessayer les séjours
+            </Button>
+          </div>
+        ) : staysLoading ? (
+          <div className={styles.staySkeletons} aria-label="Chargement des prochains séjours" role="status">
+            <span /><span /><span />
+          </div>
+        ) : upcomingStayItems.length > 0 ? (
+          <div className={styles.stayRail}>
+            {upcomingStayItems.map(({ stay, housing }) => (
+              <Link key={`${housing.id}-${stay.check_in_at}`} href={`/dashboard/owner/logements/${housing.id}`} className={styles.stayItem}>
+                <strong>{formatDateValue(stay.check_in_at, { day: "numeric", month: "short" })}</strong>
+                <span>{housing.nom_logement}</span>
+                <small>{formatStayRange(stay)}</small>
+              </Link>
+            ))}
+          </div>
+        ) : (
+          <div className={styles.upcomingEmpty}>
+            <span className={styles.calendarMark}><CalendarDays size={15} aria-hidden="true" /></span>
+            <span>Aucun séjour à venir dans les résultats</span>
+          </div>
+        )}
+        <Link href="/dashboard/owner/planning" className={styles.textLink}>
+          Voir le planning <ArrowRight size={14} aria-hidden="true" />
+        </Link>
+      </section>
 
       <footer className={styles.help}>
         <div>

@@ -8562,6 +8562,8 @@ Une ligne ne passe à `✅` que si :
 
 ### Journal consolidé
 
+Décision OWNER-01A du 7 décembre 2026 — Nat valide la carte « Ajouter un logement » en fin de grille du registre principal et le retrait du bouton vert du bandeau de Mes logements. Les accès depuis la sidebar et l’accueil du parc vide sont conservés.
+
 Décision GES-01 du 7 décembre 2026 — Consolider les 27 arbitrages validés par la propriétaire et inscrire GES-02 à GES-12. PlanetLS Gestion réutilise le socle existant. Le périmètre de lancement et les conditions commerciales restent ouverts. ARB-04 et NO-GO bêta maintenus.
 
 Décision FIN-ADMIN-02 du 5 décembre 2026 — Sauvegarder FIN-ADMIN-01 dans `66873781`, confirmer le risque de fiche utilisateur obsolète sur doubles, puis lier sélection, fiche validée et cible de mutation avec annulation/versionnement des lectures et verrou immédiat des actions. Préserver les autorisations serveur et préparer FIN-ADMIN-03 sans écriture Cloud. Travaux Artisan parallèles exclus ; validation globale TypeScript restante après Cline, NO-GO bêta maintenu.
@@ -10455,6 +10457,22 @@ Prochaine étape recommandée : ouvrir ensuite un lot distinct soit sur le regro
 - La branche locale `feature/planetls-p2-qualite-ux` part de la branche de développement complète à `3b6be5a3`. Le correctif conciergerie isole les erreurs du panneau des demandes, conserve les autres panneaux et propose une relance ciblée. Les deux scénarios associés sont repris du candidat.
 - Décision : conserver la branche complète et le candidat sélectif comme références locales. La publication de la branche complète est suspendue à cause des artefacts déjà commités et du risque d'exposition des sollicitations partielles en preview. Le verdict de lancement reste **NO-GO**. Aucun statut, aucune priorité et aucun indicateur canonique déplacé.
 
+
+### OWNER-01A — Ergonomie de Mes logements — 7 décembre 2026
+
+**Lot UX ciblé, rattaché à P2-01 et PLS-DS-001.** Sur `/dashboard/owner/logements`, le registre précède le bloc des prochains séjours et dispose d’un accès direct depuis le bandeau. Bandeau et raccourcis sont resserrés sur les faibles hauteurs. Le statut opérationnel et la complétude sont affichés séparément, avec le nombre et le libellé des points à renseigner et le lien vers la première correction. Les critères existants et le filtre URL `review` sont conservés. La recherche combine nom et ville sans distinction d’accents ni de casse, avec le total des résultats. Les séjours distinguent chargement, dates, résultats sans séjour à venir et indisponibilité.
+
+**Preuves.** Quatre scénarios Playwright sur fixtures validés au total, dont le scénario recherche/complétude/clavier au rejeu ciblé après expiration au chargement à froid. Captures relues à 1 440, 768 et 390 px, sans débordement horizontal dans le scénario. Vingt et un tests navigation/horloge, contrôles des fonctions de complétude et de recherche, typecheck, compilation SCSS, UTF-8 sans BOM et diff vérifiés. ESLint ciblé signale deux diagnostics préexistants `react-hooks/set-state-in-effect` dans HousingListPage et le layout. La nouvelle capture dans VS Code a été bloquée par le contrôle de capture après détection d’une interaction utilisateur.
+
+**Finitions visuelles.** La synthèse et la rubrique des prochains séjours sont compactées. Chaque carte conserve l’accès « Voir le logement » vers la fiche. Pour les fiches incomplètes, « Corriger la fiche » ouvre le premier point à renseigner. Les cartes s’alignent dans la grille et leurs actions restent en pied de carte. Selon la préférence validée par Nat, la carte d’ajout retrouve sa place en fin de grille dans « Tous ». La sidebar et l’accueil du parc vide conservent leurs accès à l’ajout.
+
+**Preuves des finitions.** Quatre scénarios Playwright ciblés sur données simulées réussis, avec rejeu du scénario visuel après les derniers ajustements. Captures relues à 1 440, 768 et 390 px, sans débordement horizontal. Les destinations des actions, leur alignement côte à côte, la tabulation, le focus visible et l’accès à l’ajout en parc vide ont été contrôlés. Une seule sidebar est présente dans le DOM aux trois largeurs. Les captures desktop avant et après le défilement montrent la même sidebar fixe. ESLint ciblé relève le diagnostic préexistant `react-hooks/set-state-in-effect` dans `HousingListPage.tsx`.
+
+Le typecheck de l’application et des tests Playwright, l’encodage UTF-8 sans BOM et `git diff --check` ont été validés pour ces finitions.
+
+**Vérification de la préférence de Nat.** Deux scénarios Playwright ciblés sur données simulées ont contrôlé la carte en fin de grille à 1 440, 768 et 390 px, son libellé et sa destination, le focus visible et l’ordre de tabulation, ainsi que l’accès depuis la sidebar desktop et l’accueil du parc vide. Les captures des trois formats ont été relues.
+
+**Limites.** La recette connectée et les preuves RLS sur base représentative restent ouvertes. Aucun changement de données, de schéma ni de permissions. S0, SEC-MFA-01C et NO-GO bêta maintenus.
 
 ### P2-01 — Navigation et logements propriétaire — 24 novembre 2026
 

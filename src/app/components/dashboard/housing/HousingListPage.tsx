@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import Image from "next/image";
 import { toHousingPhotoUrl } from "@/app/lib/housingPhotoUrl";
 import Link from "next/link";
-import { FiMapPin, FiTarget, FiUsers } from "react-icons/fi";
+import { FiArrowRight, FiMapPin, FiTarget, FiUsers } from "react-icons/fi";
 import { DashboardSectionShell } from "@/components/dashboard";
 import { DashboardHomeIcon, DashboardHousesIcon } from "@/components/ui/PublicIcon";
 import cardStyles from "@/app/dashboard/concierge/logements/LogementsPage.module.scss";
@@ -343,12 +343,14 @@ export default function HousingListPage({
         const bedrooms = toPositiveNumber(logement.characteristics?.bedroomCount);
         const equipment = getHousingEquipments(logement)[0];
         const reviewItems = getHousingReviewItems(logement);
-        const cardContent = <>
+        const detailHref = detailHrefBase && `${detailHrefBase}/${logement.id}`;
+        const firstReviewItem = reviewItems[0];
+        return <article key={logement.id} className={`${cardStyles.logementCard} ${ownerHousingStyles.ownerCard}`}>
           <div className={`${cardStyles.cardImageWrapper} ${ownerHousingStyles.ownerImageWrapper}`}>
             <Image src={toHousingPhotoUrl(getSafePhoto(logement.photo_principale), logement.id)} unoptimized alt={logement.nom_logement}
               width={640} height={340} sizes="(max-width: 700px) 100vw, (max-width: 1180px) 50vw, 33vw" className={cardStyles.cardImage} />
             <span className={`${cardStyles.status} ${cardStyles[`status-${logement.statut}`] ?? ""} ${ownerHousingStyles.ownerStatus}`}>
-              {logement.statut === "draft" && reviewItems.length > 0 ? "Brouillon · À revoir" : renderStatusLabel(logement.statut)}
+              {renderStatusLabel(logement.statut)}
             </span>
           </div>
           <div className={`${cardStyles.cardBody} ${ownerHousingStyles.ownerCardBody}`}>
@@ -363,15 +365,27 @@ export default function HousingListPage({
             </div>
             {nextStay(logement.id)}
             <div className={`${cardStyles.cardFooter} ${ownerHousingStyles.ownerFooter}`}>
-              <span className={ownerHousingStyles.completionLabel}>{reviewItems.length ? "Fiche à compléter" : "Fiche complète"}</span>
-              <span className={ownerHousingStyles.ownerViewButton}>{reviewItems.length ? "Corriger la fiche" : "Voir le logement"} <span aria-hidden="true">→</span></span>
+              <div className={ownerHousingStyles.completionLabel}>
+                <strong>{reviewItems.length > 0
+                  ? reviewItems.length + (reviewItems.length > 1 ? " points" : " point") + " à compléter"
+                  : "Fiche complète"}</strong>
+                {reviewItems.length > 0 && <span>{reviewItems.map(({ label }) => label).join(" · ")}</span>}
+              </div>
+              {detailHref && (
+                <div className={ownerHousingStyles.ownerActions}>
+                  <Link href={detailHref} className={ownerHousingStyles.ownerViewButton} aria-label={`Voir le logement : ${logement.nom_logement}`}>
+                    Voir le logement <FiArrowRight aria-hidden="true" />
+                  </Link>
+                  {firstReviewItem && (
+                    <Link href={`${detailHref}${firstReviewItem.hash}`} className={ownerHousingStyles.ownerCorrectionLink} aria-label={`Corriger la fiche : ${logement.nom_logement}`}>
+                      Corriger la fiche
+                    </Link>
+                  )}
+                </div>
+              )}
             </div>
           </div>
-        </>;
-        const className = `${cardStyles.logementCard} ${ownerHousingStyles.ownerCard}`;
-        return detailHrefBase
-          ? <Link key={logement.id} href={`${detailHrefBase}/${logement.id}${reviewItems[0]?.hash ?? ""}`} className={className}>{cardContent}</Link>
-          : <div key={logement.id} className={className}>{cardContent}</div>;
+        </article>;
       })}
       {addCard}
     </div>

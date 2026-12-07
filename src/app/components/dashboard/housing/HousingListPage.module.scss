@@ -1,6 +1,5 @@
 .ownerCard {
   position: relative; overflow: hidden; text-decoration: none; color: var(--ds-color-text-primary); overflow-wrap: anywhere;
-  &:focus-visible { outline: var(--ds-focus-outline); outline-offset: 3px; }
 }
 .ownerCard .ownerImageWrapper { position: relative; aspect-ratio: 16 / 8.5; flex-shrink: 0; background: var(--ds-color-background-soft); }
 .ownerStatus { position: absolute; top: var(--ds-space-3); left: var(--ds-space-3); background: var(--ds-color-surface); box-shadow: var(--ds-shadow-sm); }
@@ -12,6 +11,41 @@
 .cardLocation, .cardFeatures, .cardFeatures > span { display: flex; align-items: center; gap: var(--ds-space-1); }
 .ownerCard .cardLocation { margin: 0; color: var(--ds-color-text-secondary); font-size: var(--ds-text-xs); line-height: 1.4; svg { flex-shrink: 0; } }
 .cardFeatures { flex-wrap: wrap; gap: var(--ds-space-2) var(--ds-space-3); color: var(--ds-color-text-secondary); font-size: var(--ds-text-xs); }
-.ownerCard .ownerFooter { margin-top: 0; padding-top: var(--ds-space-2); gap: var(--ds-space-2); flex-wrap: wrap; justify-content: space-between; }
-.completionLabel { font-size: .7rem; color: var(--ds-color-text-secondary); }
+.ownerCard .ownerFooter { margin-top: 0; padding-top: var(--ds-space-2); gap: var(--ds-space-2); flex-direction: column; align-items: stretch; }
+.completionLabel {
+  display: grid;
+  gap: var(--ds-space-1);
+  font-size: var(--ds-text-xs);
+  color: var(--ds-color-text-secondary);
+}
+
+.ownerActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-space-1) var(--ds-space-3);
+}
+
+.ownerViewButton::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+
+.ownerCorrectionLink {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--ds-color-primary-hover);
+  font-size: var(--ds-text-xs);
+  font-weight: 700;
+  text-underline-offset: 3px;
+}
+
+.ownerViewButton:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .ownerViewButton { display: inline-flex; align-items: center; justify-content: center; gap: var(--ds-space-2); min-height: 44px; padding: var(--ds-space-2) var(--ds-space-3); color: var(--ds-color-primary-hover); background: var(--ds-color-primary-soft); border-radius: var(--ds-radius-control); font-size: var(--ds-text-xs); font-weight: 700; }
