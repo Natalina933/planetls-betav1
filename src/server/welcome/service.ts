@@ -7,6 +7,7 @@ import {
   canPublishWelcome, projectPublishedWelcome, welcomeDraft, welcomeHousingId, welcomeId, welcomeLanguage,
   welcomePrivateDraft, type WelcomeBook, type WelcomeDraft, type WelcomePrivateDraft,
 } from "./model.ts";
+import { resolveWelcomeRights, WELCOME_INITIAL_BOOK_LIMIT, type WelcomeCoverage } from "./rights.ts";
 
 type Collaboration = CollaborationLifecycleRow & {
   id: string;
@@ -24,9 +25,12 @@ type HousingAuthority = {
   collaboration: Collaboration | null;
 };
 type Revision = { content: WelcomeDraft; privateContent: WelcomePrivateDraft };
+type SharedWelcome = ReturnType<typeof projectPublishedWelcome> & { hidePlanetlsBranding?: true };
 
 export interface WelcomeTransaction {
   readAuthority(principalId: string, housingId: number): Promise<HousingAuthority | null>;
+  /** Optional until a qualified subscription/coverage source exists. No browser input. */
+  readActiveCoverages?(editorProfileId: string, housingId: number, at: Date): Promise<readonly WelcomeCoverage[]>;
   readBookForTenant(id: string, tenantProfileId: string): Promise<WelcomeBook | null>;
   listBooksForTenant(tenantProfileId: string): Promise<WelcomeBook[]>;
   countNonArchivedBooks(tenantProfileId: string): Promise<number>;
@@ -51,13 +55,14 @@ export interface WelcomeRepository {
 }
 
 export class WelcomeError extends Error {
-  constructor(readonly code: "forbidden" | "not_found" | "invalid" | "conflict" | "quota") {
+  constructor(readonly code: "forbidden" | "not_found" | "invalid" | "conflict" | "quota" | "offer_required") {
     super({
       forbidden: "Accès au logement refusé.",
       not_found: "Livret introuvable.",
       invalid: "Données du livret invalides.",
       conflict: "Le livret a changé ou cette transition est indisponible.",
       quota: "La limite de livrets est atteinte.",
+      offer_required: "Le retrait de la mention PlanetLS exige Welcome Pro sur ce logement.",
     }[code]);
   }
 }
@@ -88,7 +93,7 @@ export function createWelcomeService(repository: WelcomeRepository, clock = () =
     const { ownerId } = extractHousingAccessProfileIds(data.housing.proprietaire);
     if (!ownerId || ownerId !== data.confirmedOwnerProfileId || !welcomeId.safeParse(ownerId).success) return null;
     const role = resolveHousingAccessRole(data.principal.role);
-    if (role === "owner" && principalId === ownerId) return { ownerProfileId: ownerId, collaborationId: null };
+    if (role === "owner" && principalId === ownerId) return { ownerProfileId: ownerId, collaborationId: null, role };
     const collaboration = data.collaboration;
     if (role !== "concierge" || !collaboration || !welcomeId.safeParse(collaboration.id).success ||
         collaboration.housingId !== housingId || collaboration.ownerProfileId !== ownerId ||
@@ -101,21 +106,35 @@ export function createWelcomeService(repository: WelcomeRepository, clock = () =
         (collaboration.startsOn && collaboration.startsOn > today) ||
         (collaboration.ends_on && collaboration.ends_on < today) ||
         !collaborationLifecycle(collaboration, now).canCreateInterventions) return null;
-    return { ownerProfileId: ownerId, collaborationId: collaboration.id };
+    return { ownerProfileId: ownerId, collaborationId: collaboration.id, role };
   }
 
   async function currentScope(tx: WelcomeTransaction, book: WelcomeBook, now: Date) {
     const authorized = await scope(tx, book.tenantProfileId, book.housingId, now);
-    return authorized?.ownerProfileId === book.ownerProfileId && authorized.collaborationId === book.collaborationId;
+    return authorized?.ownerProfileId === book.ownerProfileId && authorized.collaborationId === book.collaborationId
+      ? authorized
+      : null;
+  }
+
+  async function rights(tx: WelcomeTransaction, role: string, editorProfileId: string, housingId: number, now: Date) {
+    const coverages = await tx.readActiveCoverages?.(editorProfileId, housingId, now) ?? [];
+    const result = resolveWelcomeRights({ role, editorProfileId, housingId }, coverages, now);
+    if (!result) throw new WelcomeError("forbidden");
+    return result;
+  }
+
+  async function requireThemeRights(tx: WelcomeTransaction, draft: WelcomeDraft, role: string, actor: string, housingId: number, now: Date) {
+    if (draft.theme.hidePlanetlsBranding && !(await rights(tx, role, actor, housingId, now)).canHidePlanetlsBranding) {
+      throw new WelcomeError("offer_required");
+    }
   }
 
   async function managed(tx: WelcomeTransaction, actor: string, id: string, now: Date) {
     if (!welcomeId.safeParse(actor).success || !welcomeId.safeParse(id).success) throw new WelcomeError("not_found");
     const book = await tx.readBookForTenant(id, actor);
-    if (!book || book.id !== id || book.tenantProfileId !== actor || !(await currentScope(tx, book, now))) {
-      throw new WelcomeError("not_found");
-    }
-    return book;
+    const authorized = book?.id === id && book.tenantProfileId === actor ? await currentScope(tx, book, now) : null;
+    if (!book || !authorized) throw new WelcomeError("not_found");
+    return { book, role: authorized.role };
   }
 
   return {
@@ -139,10 +158,12 @@ export function createWelcomeService(repository: WelcomeRepository, clock = () =
         const now = clock();
         const authorized = await scope(tx, actor, housingId, now);
         if (!authorized) throw new WelcomeError("forbidden");
-        if (await tx.countNonArchivedBooks(actor) >= 1) throw new WelcomeError("quota");
+        await requireThemeRights(tx, revision.content, authorized.role, actor, housingId, now);
+        if (await tx.countNonArchivedBooks(actor) >= WELCOME_INITIAL_BOOK_LIMIT) throw new WelcomeError("quota");
         const time = now.toISOString();
         const book: WelcomeBook = {
-          ...authorized, id: randomUUID(), housingId, tenantProfileId: actor, status: "draft",
+          ownerProfileId: authorized.ownerProfileId, collaborationId: authorized.collaborationId,
+          id: randomUUID(), housingId, tenantProfileId: actor, status: "draft",
           draftVersion: 1, publishedVersion: null, createdAt: time, updatedAt: time,
         };
         await tx.insertBook(book);
@@ -153,10 +174,11 @@ export function createWelcomeService(repository: WelcomeRepository, clock = () =
 
     readDraft(actor: string, id: string) {
       return repository.transaction(async tx => {
-        const book = await managed(tx, actor, id, clock());
+        const now = clock();
+        const { book, role } = await managed(tx, actor, id, now);
         const revision = await tx.readRevision(id, book.draftVersion);
         if (!revision) throw new WelcomeError("conflict");
-        return { book, revision };
+        return { book, revision, rights: await rights(tx, role, actor, book.housingId, now) };
       });
     },
 
@@ -164,8 +186,9 @@ export function createWelcomeService(repository: WelcomeRepository, clock = () =
       const revision = parseRevision(content, privateContent);
       return repository.transaction(async tx => {
         const now = clock();
-        const book = await managed(tx, actor, id, now);
+        const { book, role } = await managed(tx, actor, id, now);
         if (book.status === "archived" || book.draftVersion !== expectedVersion) throw new WelcomeError("conflict");
+        await requireThemeRights(tx, revision.content, role, actor, book.housingId, now);
         const updated = { ...book, draftVersion: book.draftVersion + 1, updatedAt: now.toISOString() };
         await tx.insertRevision(id, updated.draftVersion, revision, updated.updatedAt);
         await tx.updateBook(updated);
@@ -176,13 +199,14 @@ export function createWelcomeService(repository: WelcomeRepository, clock = () =
     transition(actor: string, id: string, action: "publish" | "unpublish" | "archive", expectedVersion: number) {
       return repository.transaction(async tx => {
         const now = clock();
-        const book = await managed(tx, actor, id, now);
+        const { book, role } = await managed(tx, actor, id, now);
         if (book.status === "archived" || book.draftVersion !== expectedVersion) throw new WelcomeError("conflict");
         const updated = { ...book, updatedAt: now.toISOString() };
         switch (action) {
           case "publish": {
             const draft = welcomeDraft.safeParse(await tx.readPublicRevision(id, expectedVersion));
             if (!draft.success || !canPublishWelcome(draft.data)) throw new WelcomeError("invalid");
+            await requireThemeRights(tx, draft.data, role, actor, book.housingId, now);
             updated.status = "published";
             updated.publishedVersion = expectedVersion;
             break;
@@ -205,7 +229,7 @@ export function createWelcomeService(repository: WelcomeRepository, clock = () =
     rotateLink(actor: string, id: string) {
       return repository.transaction(async tx => {
         const now = clock();
-        const book = await managed(tx, actor, id, now);
+        const { book } = await managed(tx, actor, id, now);
         if (book.status !== "published") throw new WelcomeError("conflict");
         const token = randomBytes(32).toString("base64url");
         await tx.revokeLinks(id, now.toISOString());
@@ -222,17 +246,24 @@ export function createWelcomeService(repository: WelcomeRepository, clock = () =
       });
     },
 
-    async readShared(token: string, requestedLanguage?: unknown) {
+    async readShared(token: string, requestedLanguage?: unknown): Promise<SharedWelcome | null> {
       if (typeof token !== "string" || !/^[\w-]{43}$/.test(token)) return null;
       const language = welcomeLanguage.safeParse(requestedLanguage);
       return repository.transaction(async tx => {
         const result = await tx.readPublishedByDigest(digest(token));
-        if (!result || result.book.status !== "published" || result.book.publishedVersion === null ||
-          !(await currentScope(tx, result.book, clock()))) return null;
+        if (!result || result.book.status !== "published" || result.book.publishedVersion === null) return null;
+        const now = clock();
+        const authorized = await currentScope(tx, result.book, now);
+        if (!authorized) return null;
         const content = welcomeDraft.safeParse(result.content);
-        return content.success && canPublishWelcome(content.data)
-          ? projectPublishedWelcome(content.data, language.success ? language.data : undefined)
-          : null;
+        if (!content.success || !canPublishWelcome(content.data)) return null;
+        const projection = projectPublishedWelcome(content.data, language.success ? language.data : undefined);
+        const { tenantProfileId, housingId } = result.book;
+        if (content.data.theme.hidePlanetlsBranding &&
+            (await rights(tx, authorized.role, tenantProfileId, housingId, now)).canHidePlanetlsBranding) {
+          return { ...projection, hidePlanetlsBranding: true as const };
+        }
+        return projection;
       });
     },
   };

@@ -25,6 +25,7 @@ export const welcomeDraft = z.strictObject({
     primaryColor: z.string().regex(/^#[0-9a-f]{6}$/i),
     logoAssetId: welcomeId.optional(),
     photoAssetIds: z.array(welcomeId).max(20),
+    hidePlanetlsBranding: z.boolean().optional(),
   }),
   sections: z.array(section).max(40),
 }).superRefine((draft, ctx) => {

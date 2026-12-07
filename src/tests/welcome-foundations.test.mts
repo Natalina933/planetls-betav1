@@ -6,6 +6,7 @@ import test from "node:test";
 import ts from "typescript";
 import type * as Service from "../server/welcome/service.ts";
 import type { WelcomeBook } from "../server/welcome/model.ts";
+import { resolveWelcomeRights, type WelcomeCoverage } from "../server/welcome/rights.ts";
 
 const serviceUrl = new URL("../server/welcome/service.ts", import.meta.url);
 const requireModule = createRequire(serviceUrl);
@@ -53,6 +54,7 @@ function fixture() {
   let failRevision = false;
   let privateReads = 0;
   let concealTenantMistake = false;
+  let coverages: WelcomeCoverage[] = [];
   const assignment: NonNullable<Authority["collaboration"]> = {
     id: collaboration, housingId: 7, ownerProfileId: owner, conciergeProfileId: concierge,
     status: "active", startsOn: "2026-12-01", ends_on: null,
@@ -72,6 +74,7 @@ function fixture() {
               collaboration: assignment,
             };
           },
+          async readActiveCoverages() { return coverages; }, // Return over-broad rows to exercise scoped resolution.
           async readBookForTenant(id, actor) {
             const book = next.books.get(id);
             return book && (concealTenantMistake || book.tenantProfileId === actor) ? book : null;
@@ -121,8 +124,68 @@ function fixture() {
     suspend: () => { status = "suspended"; },
     loseOwnerProof: () => { ownerProof = stranger; },
     setTime: (value: string) => { now = new Date(value); },
+    setCoverages: (value: WelcomeCoverage[]) => { coverages = value; },
   };
 }
+
+const includedCoverage: WelcomeCoverage = {
+  editorProfileId: concierge,
+  housingId: 7,
+  offer: "concierge_pro",
+  activeFrom: "2026-12-01T00:00:00Z",
+  activeUntil: "2027-01-01T00:00:00Z",
+};
+
+test("droits indépendants du rôle Pro, couverture exacte et période active", () => {
+  const now = new Date("2026-12-04T10:00:00Z");
+  const scope = { editorProfileId: concierge, housingId: 7, role: "concierge_pro" };
+  assert.equal(resolveWelcomeRights(scope, [], now)?.plan, "free");
+  for (const role of ["admin", "super_admin", "provider", "artisan_pro"]) {
+    assert.equal(resolveWelcomeRights({ ...scope, role }, [includedCoverage], now), null);
+  }
+  assert.equal(resolveWelcomeRights(null, [includedCoverage], now), null);
+  assert.equal(resolveWelcomeRights(scope, [includedCoverage], now)?.plan, "pro");
+  const ownerScope = { ...scope, editorProfileId: owner, role: "owner" };
+  assert.equal(resolveWelcomeRights(ownerScope, [{ ...includedCoverage, editorProfileId: owner }], now)?.plan, "free");
+  assert.equal(resolveWelcomeRights(ownerScope, [{ ...includedCoverage, editorProfileId: owner, offer: "owner_pro" }], now)?.plan, "pro");
+  assert.equal(resolveWelcomeRights(scope, [{ ...includedCoverage, offer: "concierge_business" }], now)?.plan, "pro");
+  assert.equal(resolveWelcomeRights(scope, [{ ...includedCoverage, offer: "welcome_pro" }], now)?.plan, "pro");
+  for (const coverage of [
+    { ...includedCoverage, housingId: 8 },
+    { ...includedCoverage, editorProfileId: stranger },
+    { ...includedCoverage, activeUntil: now.toISOString() },
+    { ...includedCoverage, activeFrom: "2026-12-05T00:00:00Z" },
+  ]) {
+    assert.equal(resolveWelcomeRights(scope, [coverage], now)?.plan, "free");
+  }
+});
+
+test("retrait de la mention validé sur le serveur et réévalué après fin de couverture", async () => {
+  const f = fixture();
+  const custom = { ...defaultDraft, theme: { ...defaultDraft.theme, hidePlanetlsBranding: true } };
+  await assert.rejects(() => f.service.create(concierge, 7, custom, confidential), { code: "offer_required" });
+  const book = await f.service.create(concierge, 7, defaultDraft, confidential);
+  assert.equal((await f.service.readDraft(concierge, book.id)).rights.canHidePlanetlsBranding, false);
+  await assert.rejects(() => f.service.saveDraft(concierge, book.id, 1, custom, confidential), { code: "offer_required" });
+
+  f.setCoverages([includedCoverage, { ...includedCoverage, offer: "welcome_pro" }]);
+  assert.equal((await f.service.readDraft(concierge, book.id)).rights.plan, "pro");
+  await assert.rejects(() => f.service.readDraft(stranger, book.id), { code: "not_found" });
+  const saved = await f.service.saveDraft(concierge, book.id, 1, custom, confidential);
+  assert.equal(saved.draftVersion, 2);
+  f.setCoverages([]);
+  await assert.rejects(() => f.service.transition(concierge, book.id, "publish", 2), { code: "offer_required" });
+
+  f.setCoverages([includedCoverage]);
+  await f.service.transition(concierge, book.id, "publish", 2);
+  const token = await f.service.rotateLink(concierge, book.id);
+  assert.equal((await f.service.readShared(token))?.hidePlanetlsBranding, true);
+  f.setTime(includedCoverage.activeUntil);
+  const fallback = await f.service.readShared(token);
+  assert.ok(fallback);
+  assert.equal(fallback.hidePlanetlsBranding, undefined);
+  assert.equal((await f.service.readDraft(concierge, book.id)).revision.content.theme.hidePlanetlsBranding, true);
+});
 
 test("création, contenu privé et quota atomique par profil éditeur", async () => {
   const { service, state } = fixture();
