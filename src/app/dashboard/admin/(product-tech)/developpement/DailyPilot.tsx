@@ -33,6 +33,18 @@ export function DailyPilot({ plan, commits, reference, prompts, onOpen, compact 
   const [error, setError] = useState("");
   const [weekdays, setWeekdays] = useState<number[]>([0, 1, 2, 3, 4, 5, 6]);
   const [showCarry, setShowCarry] = useState(false);
+  const [sharedStatus, setSharedStatus] = useState<"idle" | "loading" | "unavailable" | "denied" | "error">("idle");
+  const checkSharedPlanning = async () => {
+    setSharedStatus("loading");
+    try {
+      const response = await fetch("/api/admin/daily-pilotage", { cache: "no-store", signal: AbortSignal.timeout(8000) });
+      if (response.status === 401 || response.status === 403) setSharedStatus("denied");
+      else if (response.status === 503) setSharedStatus("unavailable");
+      else setSharedStatus("error");
+    } catch {
+      setSharedStatus("error");
+    }
+  };
   const completedRefs = daily.valid ? plan.registryItems.filter(item => item.status === "COMPLETED").flatMap(item => [item.id, item.trackingId]) : [];
   for (const entry of day.entries) if (entry.status === "completed") {
     completedRefs.push(entry.taskId);
@@ -90,6 +102,14 @@ export function DailyPilot({ plan, commits, reference, prompts, onOpen, compact 
       <a href="#daily-configurations" onClick={event => { event.preventDefault(); openDisclosure("daily-configurations"); }}>Configurations et lancement</a>
     </nav>
     <Card><CardHeader><h3>Planning sélectionné pour aujourd’hui</h3></CardHeader><CardBody>
+      <Button type="button" variant="secondary" disabled={sharedStatus === "loading"} onClick={checkSharedPlanning}>Vérifier l’accès au planning partagé</Button>
+      <p role="status">
+        {sharedStatus === "loading" ? "Vérification de l’accès en cours…"
+          : sharedStatus === "denied" ? "Accès au planning partagé refusé. Une session Administration avec MFA est requise."
+          : sharedStatus === "unavailable" ? "Planning partagé indisponible. Le stockage et les accès doivent encore être qualifiés."
+          : sharedStatus === "error" ? "Impossible de vérifier l’accès au planning partagé. Vous pouvez réessayer."
+          : "Le raccordement du planning partagé est en préparation."}
+      </p>
       <p><strong>Aperçu local temporaire · {day.date} · Europe/Paris</strong></p>
       <p>Aucun planning partagé disponible. Données en mémoire uniquement : perdues au rechargement, en quittant cette vue ou à la fermeture. Aucune synchronisation entre comptes, onglets ou postes. Ne saisissez aucune donnée sensible.</p>
       <p>Le statut quotidien ne modifie jamais le statut officiel du Master Plan. Aucun agent externe n’est lancé ou surveillé ; seuls les périmètres déclarés sont comparés.</p>

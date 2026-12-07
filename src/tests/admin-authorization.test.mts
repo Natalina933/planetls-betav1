@@ -100,7 +100,11 @@ function fixture(options: Options = {}) {
         return options.session ?? null;
       } };
       if (id === "./principalRights" || id === "@/server/auth/principalRights") return execute("server/auth/principalRights.ts");
-      if (id === "./adminMfaPolicy") return execute("server/auth/adminMfaPolicy.ts");
+      if (id === "./adminMfaPolicy" || id === "@/server/auth/adminMfaPolicy") return execute("server/auth/adminMfaPolicy.ts");
+      if (id === "@/server/admin/dailyPilotage") return execute("server/admin/dailyPilotage.ts");
+      if (id === "@/server/admin/dailyPilotageRegistry") return { loadDailyPilotageRegistry: loadPayload };
+      if (id.endsWith("/developpement/dailyPlanning")) return execute("app/dashboard/admin/(product-tech)/developpement/dailyPlanning.ts");
+      if (id === "node:crypto") return native(id);
       if (id === "./adminMfaRuntime" || id === "@/server/auth/adminMfaRuntime") return { getAdminMfaRuntime: () => ({ authorizer: {
         async check(identity: unknown) {
           calls.mfa.push(identity);
@@ -181,6 +185,24 @@ const handlers = [
   ["project-advisor", "GET"], ["housing-photos/cleanup", "POST"],
   ["control-tower", "GET"], ["control-tower", "POST"],
 ] as const;
+
+test("planning partagé : droits courants et MFA obligatoires, stockage fermé", async () => {
+  const token = { id: ID, planetlsSessionId: OTHER, planetlsSessionExpiresAt: Math.floor(Date.now() / 1000) + 60 };
+  for (const [options, status, code] of [
+    [{ token: null }, 401, "UNAUTHENTICATED"],
+    [{ token, profile: row({ role: "owner" }) }, 403, "FORBIDDEN"],
+    [{ token }, 503, "ACCESS_UNAVAILABLE"],
+    [{ token, mfa: "required" }, 403, "FORBIDDEN"],
+    [{ token, mfa: "valid" }, 503, "STORAGE_UNAVAILABLE"],
+  ] as const) {
+    const f = fixture(options);
+    const response = await f.execute("app/api/admin/daily-pilotage/route.ts").GET(f.request());
+    assert.equal(response.status, status);
+    assert.deepEqual(await response.json(), { code });
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    assert.deepEqual(f.calls.business, []);
+  }
+});
 
 test("MFA obligatoire indisponible : refus en API et session serveur sans accès métier", async () => {
   for (const options of [
