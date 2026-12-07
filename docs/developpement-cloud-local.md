@@ -624,6 +624,90 @@ Le Master Plan contient le détail par lot : fichiers, dépendances, risques, sa
 
 ### CLOUD-SCHEMA-02C — Préparation sécurisée S0 — 6 décembre 2026
 
+#### Reprise du 7 décembre sans Docker
+
+Privilégier une **VM Linux jetable existante sur un poste interne autorisé**, sans coût additionnel si la capacité et les paquets approuvés sont déjà disponibles. Préparer PostgreSQL **17.11** et les extensions exactes listées ci-dessous avant tout transfert privé. Déconnecter ensuite la carte réseau au niveau de l’hyperviseur, retirer les dossiers partagés et autres canaux de transfert, et conserver les fichiers dans un espace privé chiffré. Le poste professionnel reste un poste de développement Cloud. Aucun outil PostgreSQL natif n’a été trouvé dans le PATH, les deux dossiers d’installation ou les clés de registre standard vérifiés le 7 décembre.
+
+1. Depuis le terminal propriétaire indépendant, vérifier les ACL récursives comme dans 02C. Si l’autorisation inattendue réapparaît, arrêter avant de lire les archives. Conserver les originaux et préparer les trois dossiers privés distincts et les revues TOC/rôles/extensions/effets externes de 02C. Vérifier les empreintes des fichiers revus contre `approval.json` et celles des archives contre leurs manifestes. Le vérificateur Storage existant peut confirmer l’intégrité après transfert si les fichiers ont été copiés. Conserver les journaux et les inventaires dans la VM.
+2. Créer un cluster jetable depuis le compte OS non privilégié PostgreSQL, avec l’administrateur distinct `s0_restore_bootstrap`, aucune base métier préexistante, `listen_addresses = ''`, socket Unix privé et marqueur de configuration `planetls.s0_isolated = 'on'`. Vérifier l’espace disponible selon la taille décompressée, les index et les journaux. Tester d’abord le dump et la restauration synthétiques sur ce même socle 17.11, avec assertions de données, ACL et RLS. Repartir ensuite d’un cluster vierge pour l’archive réelle.
+3. Dans PowerShell 7 **à l’intérieur de cette VM**, renseigner `$s0Bin` et `$s0Socket` avec les répertoires absolus approuvés des binaires et du socket. Utiliser `$s0Backup`, `$s0Review` et `$s0Logs` pour les trois dossiers privés déjà vérifiés, la sortie étant vide. Les commandes suivantes réutilisent l’ordre et les options du pilote 02C. Elles sont à exécuter uniquement après vérification de l’isolation dans l’hyperviseur et validation des revues par la propriétaire.
+
+```powershell
+if (-not $IsLinux) { throw 'Exécuter uniquement dans la VM Linux isolée.' }
+Get-ChildItem Env: | Where-Object Name -Like 'PG*' | ForEach-Object {
+  Remove-Item -LiteralPath ("Env:" + $_.Name)
+}
+$psql = Join-Path $s0Bin psql
+$pgRestore = Join-Path $s0Bin pg_restore
+$connection = @('-h', $s0Socket, '-U', 's0_restore_bootstrap', '-d', 'postgres', '-w')
+if (-not [IO.Path]::IsPathFullyQualified($s0Socket) -or
+    @(Get-ChildItem -LiteralPath $s0Logs -Force).Count) { throw 'Socket privé ou sortie vide requis.' }
+$dump = Join-Path $s0Backup 'staging.dump'
+function Assert-S0Inputs {
+  if (Test-Path -LiteralPath (Join-Path $s0Backup 'pgpass.conf')) { throw 'Mot de passe temporaire encore présent.' }
+  $manifest = Get-Content -LiteralPath (Join-Path $s0Backup 'manifest.json') -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+  $approval = Get-Content -LiteralPath (Join-Path $s0Review 'approval.json') -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+  if ($manifest.projectRef -cne 'rhvyvpuqnsgrgacbwwqf' -or $manifest.databaseExportCompleted -isnot [bool] -or
+      -not $manifest.databaseExportCompleted -or $manifest.sha256 -cne $approval.dumpSha256) {
+    throw 'Manifeste DB ou approbation incompatible.'
+  }
+  foreach ($gate in 'rolesMappingReviewed','collisionsReviewed','membershipsReviewed','tocReviewed','extensionsReviewed','capacityReviewed','externalEffectsReviewed') {
+    if ($approval.$gate -isnot [bool] -or -not $approval.$gate) { throw "Revue manquante ou invalide ($gate)." }
+  }
+  $reviewedFiles = @{
+    dumpSha256 = $dump
+    rolesSourceSha256 = Join-Path $s0Backup 'roles-without-passwords.sql'
+    rolesReviewedSha256 = Join-Path $s0Review 'roles-reviewed-isolated.sql'
+    tocSha256 = Join-Path $s0Review 'toc-approved.list'
+    checksSha256 = Join-Path $s0Review 'post-restore.sql'
+  }
+  foreach ($key in $reviewedFiles.Keys) {
+    $actual = (Get-FileHash -LiteralPath $reviewedFiles[$key] -Algorithm SHA256 -ErrorAction Stop).Hash.ToLowerInvariant()
+    if ($actual -cne $approval.$key) { throw "Empreinte refusée ($key)." }
+  }
+}
+$preflight = @'
+SELECT current_setting('server_version_num') = '170011'
+  AND current_setting('listen_addresses') = ''
+  AND inet_server_addr() IS NULL
+  AND current_setting('planetls.s0_isolated', true) = 'on'
+  AND current_user = 's0_restore_bootstrap'
+  AND current_database() = 'postgres'
+  AND NOT EXISTS (SELECT FROM pg_database WHERE datname NOT IN ('postgres','template0','template1'))
+  AND NOT EXISTS (SELECT FROM pg_namespace WHERE nspname IN ('auth','storage','supabase_migrations'))
+  AND NOT EXISTS (SELECT FROM pg_class WHERE relnamespace = 'public'::regnamespace)
+  AND NOT EXISTS (
+    VALUES ('supabase_vault','0.3.1'), ('pg_stat_statements','1.11'),
+           ('uuid-ossp','1.1'), ('pgcrypto','1.3'), ('plpgsql','1.0')
+    EXCEPT SELECT name, version FROM pg_available_extension_versions
+  );
+'@
+function Assert-S0Target {
+  $ready = & $psql -X @connection -qAt -v ON_ERROR_STOP=1 -c $preflight
+  if ($LASTEXITCODE -ne 0 -or $ready -cne 't') { throw 'Cible, état initial ou extensions non conformes.' }
+}
+Assert-S0Inputs
+Assert-S0Target
+& $pgRestore --list $dump *> (Join-Path $s0Logs 'toc-source.list')
+if ($LASTEXITCODE -ne 0) { throw 'TOC illisible. Consulter le journal privé.' }
+# Avant de poursuivre, comparer cette TOC à la TOC approuvée selon la revue 02C.
+```
+
+Après comparaison privée et approbation de cette TOC, poursuivre dans la même VM et dans la même session immédiatement après avoir revérifié la cible et l’intégrité des fichiers. Les erreurs arrêtent la séquence. En cas d’échec, conserver les journaux et repartir d’un cluster jetable neuf après diagnostic.
+
+```powershell
+Assert-S0Inputs
+Assert-S0Target
+& $psql -X @connection -v ON_ERROR_STOP=1 --single-transaction -f (Join-Path $s0Review 'roles-reviewed-isolated.sql') *> (Join-Path $s0Logs 'roles-restore.log')
+if ($LASTEXITCODE -ne 0) { throw 'Import des rôles interrompu.' }
+& $pgRestore @connection --exit-on-error --single-transaction --use-list (Join-Path $s0Review 'toc-approved.list') $dump *> (Join-Path $s0Logs 'restore.log')
+if ($LASTEXITCODE -ne 0) { throw 'Restauration SQL interrompue.' }
+& $psql -X @connection -v ON_ERROR_STOP=1 -f (Join-Path $s0Review 'post-restore.sql') *> (Join-Path $s0Logs 'post-restore.log')
+if ($LASTEXITCODE -ne 0) { throw 'Vérifications après restauration interrompues.' }
+```
+
+Comparer ensuite le catalogue, les comptages, clés et empreintes déterministes, le registre des migrations, les séquences et les contraintes. Vérifier les propriétaires, ACL, héritages, politiques, accès autorisés, refus par rôle et tenant et parcours serveur. Conserver séparément le résultat de restitution Auth/MFA, Vault, Storage (octets et accès) et le rapprochement temporel avec le snapshot DB. La procédure VM est préparée, sans cible représentative provisionnée ni exécution SQL dans cette reprise. Le PASS synthétique propriétaire sous 17.6 figure déjà au Master Plan.
+
 **🟠 Partiel — P0 Critique ; NO-GO distant et bêta maintenus.** Cette mise à jour complète 02B sans rejouer ses contrôles. Les preuves suivantes sont **manuelles, fournies par la propriétaire**, pas des mesures Codex : retrait de CodexSandboxUsers depuis PowerShell indépendant, 49 éléments, zéro échec/occurrence SID ; 23 processus VS Code constatés puis arrêtés. Cause de réapparition inconnue : incident ACL non clos. Export DB de 865 526 octets, SHA-256 conforme, journaux vides, pgpass absent. Storage : vérificateur indépendant PASS, 1 bucket, 2 fichiers, 10 014 octets, retour 0. Cela remplace le contrôle Storage « à exécuter » de 02B ; aucune cohérence temporelle ni restauration réelle démontrée.
 
 Docker 29.9.3 ; RAM totale 14,95 Go, disponible 6,93 Go après fermeture des services/VS Code ; C: disponible 724,62 Go. Mesures ponctuelles, à revalider au lancement. Conteneurs Supabase arrêtés et conservés, volumes conservés. Redémarrages antérieurs de Storage/Vector : anomalie distincte, non traitée ici. Image locale `public.ecr.aws/supabase/postgres:17.6.1.166`, ID `sha256:b3bfedb107413abb3b8cb0d0874b0414a1dceb3d55bc0c778de6ad22d1f7dc86`, serveur 17.6. Versions déclarées concordantes staging : supabase_vault 0.3.1, pg_stat_statements 1.11, uuid-ossp 1.1, pgcrypto 1.3, plpgsql 1.0 ; ni présence déclarée ni disponibilité ne prouvent le comportement des extensions ou la représentativité 17.11.

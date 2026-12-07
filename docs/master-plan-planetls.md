@@ -1,5 +1,29 @@
 # Master Plan PlanetLS
 
+## Recette manuelle Cloud sur le poste professionnel — 7 décembre 2026
+
+**6/6 réussis, résultat rapporté par la responsable du projet.** PlanetLS a démarré avec `npm run dev:cloud` sous Next.js 16.4.6. Contrôles validés : affichage du sélecteur rapide, connexion aux espaces Propriétaires, Conciergeries, Artisans et Administration, puis affichage des données Supabase. Contexte de reprise vérifié dans le dépôt : branche `feature/planetls-p2-qualite-ux`, HEAD `add8f727`, divergence 0/0 par rapport à la référence distante locale, version Next.js 16.4.6 installée et les deux fichiers ENV dédiés ignorés par Git.
+
+La recette couvre les six contrôles rapportés sur ce poste. La qualification du MFA Administration, des refus RLS, du centre de pilotage authentifié et de sa persistance entre postes reste distincte. S0 et SEC-MFA-01C restent **🟠 Partiel — P0 Critique**. **NO-GO bêta maintenu.** Procédure de reprise dans le [guide Cloud/local](developpement-cloud-local.md).
+
+### GES-01 — Conception fonctionnelle de PlanetLS Gestion — 7 décembre 2026
+
+**✅ Terminé pour la conception.** Les 27 arbitrages validés par la propriétaire, les dépendances et les workflows proposés sont réunis dans [la conception PlanetLS Gestion](conception-planetls-gestion.md). Gestion réutilise le socle PlanetLS, les espaces financiers, les missions, les interventions, les réservations et Welcome. Les données privées restent cloisonnées et ARB-04 s’applique aux prestations et remboursements.
+
+**GES-02 à GES-12 : 🔴 À faire, implémentation non commencée.** Les douze références libres ont été inscrites au registre structuré sous la forme canonique PLS-GES-001 à PLS-GES-012. Le classement initial P4 des nouvelles fiches reflète une évolution future sans engagement sur la première bêta. La première recette interne proposée couvre un achat manuel, son justificatif privé, l’entrée en stock validée et le lien financier unique. Le modèle de données, la valorisation, la conservation, les technologies OCR/IA, le calendrier et le périmètre de lancement restent à arbitrer. Les orientations Free, Pro, Business et offre Gestion indépendante éventuelle figurent dans la [matrice commerciale](matrice-offres-droits-pls-bill-001.md). S0 et SEC-MFA-01C restent 🟠 Partiel — P0 Critique, PILOTAGE-QUOTIDIEN-01B reste partiel, PLS-BILL-001 reste en cours. **NO-GO bêta maintenu.**
+
+**Finalisation documentaire.** Le test compare la projection au registre source au lieu de figer le total historique à 58. Les douze références GES sont présentes et uniques. Tests ciblés du registre 11/11, validateur du registre (70 entrées) et `git diff --check` réussis.
+
+### PLS-BILL-001 / WELCOME-08 — Socle serveur des droits Welcome — 7 décembre 2026
+
+**🟡 En cours — P1 Prioritaire pour PLS-BILL-001.** Le résolveur `src/server/welcome/rights.ts` intervient après le contrôle d’autorité existant sur le logement et le profil éditeur, dans la transaction Welcome. Propriétaires et conciergeries autorisés disposent de Free et de la personnalisation essentielle existante. Le quota initial reste d’un livret non archivé par profil éditeur, dans la transaction existante. Aucun quota multi-logements, traitement d’archives ou autre capacité commerciale ajouté.
+
+Une couverture active, rapprochée du profil éditeur et du logement exacts, peut ouvrir le droit Pro pour les inclusions Propriétaire Pro, Concierge Pro et Business, ou pour une future couverture Welcome indépendante. Les rôles techniques Pro seuls ne fournissent aucune preuve commerciale. Une couverture ne donne pas d’autorité sur le logement et plusieurs sources ne multiplient pas les droits. Le service contrôle le retrait de la mention PlanetLS à la création, à la sauvegarde et à la publication, et fournit les droits effectifs à la future interface via la lecture du brouillon. Une projection publique ne demande le retrait de la mention que pendant une couverture valide, sans réécrire le brouillon, révoquer le lien ou modifier la publication.
+
+**Preuves et limites.** 16 tests ciblés Welcome et Billing réussis : autorité, rôle et offre, actif/expiré, refus entre profils et logements, quota existant, écriture et publication refusées, projection après expiration. Ces essais utilisent des doubles pour le stockage et les couvertures. Lint ciblé réussi. Le connecteur PostgreSQL existant ne lit aucune couverture commerciale ; l’inclusion payante est un contrat préparé, sans offre activée ni nouvelle interface visible. RLS et sessions réelles, droits autorisés/refusés inter-tenants et parcours serveur restent à qualifier sur une cible isolée avec la future source fiable. Aucun changement de Stripe, de schéma, de paiement, d’ARB-04 ou des gardes Administration/MFA.
+
+**Décision et suite.** Préparer le raccordement des couvertures vérifiées (abonnement, période, profil et logement) à une source serveur qualifiée, puis recetter les contrôles RLS et l’interface. Le décompte des logements, le traitement après archivage, la continuité après fin de couverture/collaboration, le cumul et la priorité de couverture, les impayés, le cycle de vie, les quotas IA et les conditions d’activation indépendante restent soumis aux arbitrages de la matrice. **S0 et SEC-MFA-01C restent 🟠 Partiel — P0 Critique. NO-GO bêta maintenu.**
+
 ### PLS-BILL-001 — Matrice technique des offres et droits — 6 décembre 2026
 
 **Audit ciblé et conception documentaire réalisés ; chantier parent 🟡 En cours — P1 Prioritaire conservé.** La phase A commerciale reste partielle. Matrice dérivée version 1.0 : [Offres et droits PLS-BILL-001](matrice-offres-droits-pls-bill-001.md). Elle rassemble les sources locales auditées, les offres/capacités/fonctions/éligibilités et contrôles nécessaires, le cycle de vie, les arbitrages ouverts, l’architecture Welcome mutualisée et une feuille de route par petits lots avec priorité/complexité. Ce Master Plan reste l’unique autorité des décisions commerciales et objectifs ; la matrice en est une projection technique, pas un second catalogue autonome. Aucun nouvel identifiant canonique ni statut technique clôturé. **S0 / SEC-MFA-01C restent partiels P0 ; NO-GO bêta maintenu.**
@@ -99,6 +123,16 @@ Pilotage commercial dans les écrans stratégiques existants : inscriptions/acti
 Ces priorités de lots ne déplacent ni les P0 sécurité ni les statuts canoniques des parents. Les fonctions techniques restent qualifiées selon leurs preuves existantes. **Prochaine mission recommandée : matrice des offres/droits et audit local approfondi de PLS-BILL-001**, séparant rôle métier, abonnement, capacité logement et droits Welcome, avant tout changement Stripe/Supabase. La correction de classement public peut être un lot indépendant, explicitement autorisé et testé.
 
 **Journal des décisions.** Catalogue et acquisition approuvés par Nat enregistrés sans activation ; Artisan gratuit au lancement, fondateurs distincts du standard, annuels standard à onze mensualités, Welcome mutualisé par logement à qualifier. Prix et visibilité Pro historiques explicitement contradictoires avec les cibles, conservés dans le code jusqu’aux missions dédiées. ARB-01 à ARB-09 préservés ; arbitrages Welcome consolidés, inconnus financiers/juridiques non inventés. Aucune modification du planning quotidien ni des espaces métier ; rapport Artisan, proposition SQL et travaux antérieurs préservés. Aucune migration, écriture distante, dépense IA, publication, commit ou push.
+
+### PILOTAGE-QUOTIDIEN-01B — Couche serveur préparée — 7 décembre 2026
+
+**🟠 Partiel — P2 Important.** Le contrat serveur commun valide les requêtes et les reçus de la proposition SQL v1. Il prépare la lecture/création d’une journée, la sélection d’une mission, les tâches personnelles, les affectations et les transitions. Les mutations transmettent un UUID de commande et les versions attendues du workspace, de la journée et, lorsque nécessaire, de l’occurrence. Le service distingue conflit, refus, indisponibilité et résultat incertain. La projection officielle est issue du Markdown d’une révision Git locale identifiée par son SHA.
+
+**Accès et disponibilité.** Les deux montages de `DailyPilot.tsx` utilisent le même contrôle HTTP en lecture seule. La route exige les droits Administration courants, le pilote MFA et une identité de session liée. La vérification transactionnelle de l’appartenance au workspace et de la révocation MFA relève des fonctions privées SQL. Leur appel est préparé, mais aucun transport PostgreSQL, workspace provisionné ni point d’entrée de mutation HTTP n’est configuré. L’interface indique l’indisponibilité et conserve son aperçu local temporaire. Aucune persistance partagée opérationnelle.
+
+**Preuves de ce lot.** 71 tests ciblés réussis, avec le garde Administration exécuté dans le harnais et des doubles pour les retours du stockage, dont les refus inter-workspaces, la révocation, les versions obsolètes et l’accusé incohérent. Lint ciblé réussi. Aucune nouvelle preuve PostgreSQL, RLS Cloud ou MFA authentifiée acquise.
+
+**Décision et prochaine action.** Conserver la proposition SQL v1 hors du registre des migrations. Sur une cible isolée autorisée, qualifier le transport privé à privilèges minimaux, le provisionnement du workspace, les refus entre membres/rôles/workspaces et la révocation d’une vraie session MFA, notamment pendant l’attente du verrou. Terminer la qualification PostgreSQL sur une base fraîche et une base existante représentative. Avant d’ouvrir les écritures HTTP, raccorder les formulaires existants au snapshot et au reçu, conserver le payload normalisé et la clé de reprise en cas d’accusé perdu ou de changement de révision, puis recetter refus, relecture après conflit et partage entre deux postes. Toute ouverture Cloud reste conditionnée à S0, à la qualification MFA et à une autorisation d’écriture distincte. **S0 et SEC-MFA-01C restent 🟠 Partiel — P0 Critique. NO-GO bêta maintenu.**
 
 ### PILOTAGE-QUOTIDIEN-01B — Proposition transactionnelle ; qualification PostgreSQL locale exécutée — 6 décembre 2026
 
@@ -7104,6 +7138,353 @@ Les limites connues doivent etre consignees soit dans la mise a jour ciblee du l
         "Revalider la version déployée et la production dans une opération distincte"
       ],
       "githubIssues": []
+    },
+    {
+      "id": "PLS-GES-001",
+      "spaceTracking": {
+        "primarySpace": "Transversal",
+        "relatedSpaces": ["Propriétaires", "Conciergerie", "Artisans / Prestataires"],
+        "trackingType": "chantier Gestion",
+        "references": ["GES-01 — docs/conception-planetls-gestion.md"]
+      },
+      "domain": "PlanetLS Gestion",
+      "title": "Conception et architecture fonctionnelle",
+      "summary": "Consolider les 27 arbitrages validés et le découpage progressif.",
+      "status": "COMPLETED",
+      "priority": "P4",
+      "type": "documentation",
+      "persona": "Propriétaires, conciergeries et artisans",
+      "phase": "Conception",
+      "addedAt": "2026-12-07",
+      "updatedAt": "2026-12-07",
+      "nextAction": "Faire arbitrer le périmètre et les prérequis de GES-02.",
+      "dependencies": [],
+      "files": [
+        "docs/conception-planetls-gestion.md"
+      ],
+      "progressLabel": "Conception fonctionnelle validée — documentation terminée",
+      "evidence": ["docs/conception-planetls-gestion.md : 27 arbitrages validés et découpage fonctionnel"],
+      "source": "27 arbitrages validés par la propriétaire le 7 décembre 2026"
+    },
+    {
+      "id": "PLS-GES-002",
+      "spaceTracking": {
+        "primarySpace": "Transversal",
+        "relatedSpaces": ["Propriétaires", "Conciergerie", "Artisans / Prestataires"],
+        "trackingType": "chantier Gestion",
+        "references": ["GES-02 — docs/conception-planetls-gestion.md"]
+      },
+      "domain": "PlanetLS Gestion",
+      "title": "Fondations sécurisées",
+      "summary": "Qualifier les référentiels, autorisations, justificatifs privés et traces.",
+      "status": "TO_PLAN",
+      "priority": "P4",
+      "type": "feature",
+      "persona": "Propriétaires, conciergeries et artisans",
+      "phase": "Évolution future",
+      "addedAt": "2026-12-07",
+      "updatedAt": "2026-12-07",
+      "nextAction": "Valider le modèle et la matrice RLS sur cible isolée après qualification du socle.",
+      "dependencies": [
+        "PLS-GES-001",
+        "PLS-QUAL-001"
+      ],
+      "files": [
+        "docs/conception-planetls-gestion.md"
+      ],
+      "progressLabel": "Conception fonctionnelle validée — implémentation non commencée",
+      "source": "27 arbitrages validés par la propriétaire le 7 décembre 2026"
+    },
+    {
+      "id": "PLS-GES-003",
+      "spaceTracking": {
+        "primarySpace": "Transversal",
+        "relatedSpaces": ["Propriétaires", "Conciergerie", "Artisans / Prestataires"],
+        "trackingType": "chantier Gestion",
+        "references": ["GES-03 — docs/conception-planetls-gestion.md"]
+      },
+      "domain": "PlanetLS Gestion",
+      "title": "Dépenses et scan",
+      "summary": "Saisie d’achats, justificatifs et rapprochement financier.",
+      "status": "TO_PLAN",
+      "priority": "P4",
+      "type": "feature",
+      "persona": "Propriétaires, conciergeries et artisans",
+      "phase": "Évolution future",
+      "addedAt": "2026-12-07",
+      "updatedAt": "2026-12-07",
+      "nextAction": "Commencer par la saisie manuelle et qualifier le scan séparément.",
+      "dependencies": [
+        "PLS-GES-002"
+      ],
+      "files": [
+        "docs/conception-planetls-gestion.md"
+      ],
+      "progressLabel": "Conception fonctionnelle validée — implémentation non commencée",
+      "source": "27 arbitrages validés par la propriétaire le 7 décembre 2026"
+    },
+    {
+      "id": "PLS-GES-004",
+      "spaceTracking": {
+        "primarySpace": "Transversal",
+        "relatedSpaces": ["Propriétaires", "Conciergerie", "Artisans / Prestataires"],
+        "trackingType": "chantier Gestion",
+        "references": ["GES-04 — docs/conception-planetls-gestion.md"]
+      },
+      "domain": "PlanetLS Gestion",
+      "title": "Stocks, achats et fournisseurs",
+      "summary": "Stocks par emplacement, entrées validées, alertes et fournisseurs.",
+      "status": "TO_PLAN",
+      "priority": "P4",
+      "type": "feature",
+      "persona": "Propriétaires, conciergeries et artisans",
+      "phase": "Évolution future",
+      "addedAt": "2026-12-07",
+      "updatedAt": "2026-12-07",
+      "nextAction": "Définir l’entrée atomique et le rejeu sans mouvement dupliqué.",
+      "dependencies": [
+        "PLS-GES-003"
+      ],
+      "files": [
+        "docs/conception-planetls-gestion.md"
+      ],
+      "progressLabel": "Conception fonctionnelle validée — implémentation non commencée",
+      "source": "27 arbitrages validés par la propriétaire le 7 décembre 2026"
+    },
+    {
+      "id": "PLS-GES-005",
+      "spaceTracking": {
+        "primarySpace": "Transversal",
+        "relatedSpaces": ["Propriétaires", "Conciergerie", "Artisans / Prestataires"],
+        "trackingType": "chantier Gestion",
+        "references": ["GES-05 — docs/conception-planetls-gestion.md"]
+      },
+      "domain": "PlanetLS Gestion",
+      "title": "Équipements, garanties, QR codes et assurance",
+      "summary": "Inventaire durable, maintenance et dossiers privés par logement.",
+      "status": "TO_PLAN",
+      "priority": "P4",
+      "type": "feature",
+      "persona": "Propriétaires, conciergeries et artisans",
+      "phase": "Évolution future",
+      "addedAt": "2026-12-07",
+      "updatedAt": "2026-12-07",
+      "nextAction": "Qualifier la portée des identifiants et les accès aux dossiers.",
+      "dependencies": [
+        "PLS-GES-003",
+        "PLS-GES-004"
+      ],
+      "files": [
+        "docs/conception-planetls-gestion.md"
+      ],
+      "progressLabel": "Conception fonctionnelle validée — implémentation non commencée",
+      "source": "27 arbitrages validés par la propriétaire le 7 décembre 2026"
+    },
+    {
+      "id": "PLS-GES-006",
+      "spaceTracking": {
+        "primarySpace": "Transversal",
+        "relatedSpaces": ["Propriétaires", "Conciergerie", "Artisans / Prestataires"],
+        "trackingType": "chantier Gestion",
+        "references": ["GES-06 — docs/conception-planetls-gestion.md"]
+      },
+      "domain": "PlanetLS Gestion",
+      "title": "Budgets, achats groupés et remboursements",
+      "summary": "Budgets configurables, ventilation et suivi des règlements directs.",
+      "status": "TO_PLAN",
+      "priority": "P4",
+      "type": "feature",
+      "persona": "Propriétaires, conciergeries et artisans",
+      "phase": "Évolution future",
+      "addedAt": "2026-12-07",
+      "updatedAt": "2026-12-07",
+      "nextAction": "Définir la validation des dépassements et la ventilation traçable conforme à ARB-04.",
+      "dependencies": [
+        "PLS-GES-003",
+        "PLS-GES-004"
+      ],
+      "files": [
+        "docs/conception-planetls-gestion.md"
+      ],
+      "progressLabel": "Conception fonctionnelle validée — implémentation non commencée",
+      "source": "27 arbitrages validés par la propriétaire le 7 décembre 2026"
+    },
+    {
+      "id": "PLS-GES-007",
+      "spaceTracking": {
+        "primarySpace": "Transversal",
+        "relatedSpaces": ["Propriétaires", "Conciergerie", "Artisans / Prestataires"],
+        "trackingType": "chantier Gestion",
+        "references": ["GES-07 — docs/conception-planetls-gestion.md"]
+      },
+      "domain": "PlanetLS Gestion",
+      "title": "Linge et blanchisserie",
+      "summary": "Cycles de linge, pertes, détériorations et prévisions.",
+      "status": "TO_PLAN",
+      "priority": "P4",
+      "type": "feature",
+      "persona": "Propriétaires, conciergeries et artisans",
+      "phase": "Évolution future",
+      "addedAt": "2026-12-07",
+      "updatedAt": "2026-12-07",
+      "nextAction": "Définir les transitions et inventaires de linge sur le socle de stocks.",
+      "dependencies": [
+        "PLS-GES-004"
+      ],
+      "files": [
+        "docs/conception-planetls-gestion.md"
+      ],
+      "progressLabel": "Conception fonctionnelle validée — implémentation non commencée",
+      "source": "27 arbitrages validés par la propriétaire le 7 décembre 2026"
+    },
+    {
+      "id": "PLS-GES-008",
+      "spaceTracking": {
+        "primarySpace": "Transversal",
+        "relatedSpaces": ["Propriétaires", "Conciergerie", "Artisans / Prestataires"],
+        "trackingType": "chantier Gestion",
+        "references": ["GES-08 — docs/conception-planetls-gestion.md"]
+      },
+      "domain": "PlanetLS Gestion",
+      "title": "Missions, réservations, finance et Welcome",
+      "summary": "Relier les données par références et préserver les frontières privées.",
+      "status": "TO_PLAN",
+      "priority": "P4",
+      "type": "feature",
+      "persona": "Propriétaires, conciergeries et artisans",
+      "phase": "Évolution future",
+      "addedAt": "2026-12-07",
+      "updatedAt": "2026-12-07",
+      "nextAction": "Qualifier les parcours existants et la projection publique Welcome.",
+      "dependencies": [
+        "PLS-GES-003",
+        "PLS-GES-004"
+      ],
+      "files": [
+        "docs/conception-planetls-gestion.md"
+      ],
+      "progressLabel": "Conception fonctionnelle validée — implémentation non commencée",
+      "source": "27 arbitrages validés par la propriétaire le 7 décembre 2026"
+    },
+    {
+      "id": "PLS-GES-009",
+      "spaceTracking": {
+        "primarySpace": "Transversal",
+        "relatedSpaces": ["Propriétaires", "Conciergerie", "Artisans / Prestataires"],
+        "trackingType": "chantier Gestion",
+        "references": ["GES-09 — docs/conception-planetls-gestion.md"]
+      },
+      "domain": "PlanetLS Gestion",
+      "title": "Exports, accès comptable et dépenses récurrentes",
+      "summary": "Exports et justificatifs, délégation en lecture seule et récurrences.",
+      "status": "TO_PLAN",
+      "priority": "P4",
+      "type": "feature",
+      "persona": "Propriétaires, conciergeries et artisans",
+      "phase": "Évolution future",
+      "addedAt": "2026-12-07",
+      "updatedAt": "2026-12-07",
+      "nextAction": "Arbitrer conservation et périmètre des exports, puis recetter la révocation.",
+      "dependencies": [
+        "PLS-GES-003",
+        "PLS-GES-006",
+        "PLS-GES-008"
+      ],
+      "files": [
+        "docs/conception-planetls-gestion.md"
+      ],
+      "progressLabel": "Conception fonctionnelle validée — implémentation non commencée",
+      "source": "27 arbitrages validés par la propriétaire le 7 décembre 2026"
+    },
+    {
+      "id": "PLS-GES-010",
+      "spaceTracking": {
+        "primarySpace": "Transversal",
+        "relatedSpaces": ["Propriétaires", "Conciergerie", "Artisans / Prestataires"],
+        "trackingType": "chantier Gestion",
+        "references": ["GES-10 — docs/conception-planetls-gestion.md"]
+      },
+      "domain": "PlanetLS Gestion",
+      "title": "Assistance IA et prévisions",
+      "summary": "Suggestions contrôlées par validation humaine.",
+      "status": "TO_PLAN",
+      "priority": "P4",
+      "type": "feature",
+      "persona": "Propriétaires, conciergeries et artisans",
+      "phase": "Évolution future",
+      "addedAt": "2026-12-07",
+      "updatedAt": "2026-12-07",
+      "nextAction": "Qualifier les données, risques, coûts et contrôles avant toute intégration.",
+      "dependencies": [
+        "PLS-GES-004",
+        "PLS-GES-007",
+        "PLS-GES-008"
+      ],
+      "files": [
+        "docs/conception-planetls-gestion.md"
+      ],
+      "progressLabel": "Conception fonctionnelle validée — implémentation non commencée",
+      "source": "27 arbitrages validés par la propriétaire le 7 décembre 2026"
+    },
+    {
+      "id": "PLS-GES-011",
+      "spaceTracking": {
+        "primarySpace": "Transversal",
+        "relatedSpaces": ["Propriétaires", "Conciergerie", "Artisans / Prestataires"],
+        "trackingType": "chantier Gestion",
+        "references": ["GES-11 — docs/conception-planetls-gestion.md"]
+      },
+      "domain": "PlanetLS Gestion",
+      "title": "Mobilité avancée, voix, mode hors connexion et import e-mail",
+      "summary": "Saisie assistée et synchronisation sécurisée.",
+      "status": "TO_PLAN",
+      "priority": "P4",
+      "type": "feature",
+      "persona": "Propriétaires, conciergeries et artisans",
+      "phase": "Évolution future",
+      "addedAt": "2026-12-07",
+      "updatedAt": "2026-12-07",
+      "nextAction": "Qualifier consentement, confidentialité et réconciliation avant mise en œuvre.",
+      "dependencies": [
+        "PLS-GES-002",
+        "PLS-GES-003",
+        "PLS-GES-004"
+      ],
+      "files": [
+        "docs/conception-planetls-gestion.md"
+      ],
+      "progressLabel": "Conception fonctionnelle validée — implémentation non commencée",
+      "source": "27 arbitrages validés par la propriétaire le 7 décembre 2026"
+    },
+    {
+      "id": "PLS-GES-012",
+      "spaceTracking": {
+        "primarySpace": "Transversal",
+        "relatedSpaces": ["Propriétaires", "Conciergerie", "Artisans / Prestataires"],
+        "trackingType": "chantier Gestion",
+        "references": ["GES-12 — docs/conception-planetls-gestion.md"]
+      },
+      "domain": "PlanetLS Gestion",
+      "title": "Commercialisation, intégrations et RSE",
+      "summary": "Free, Pro, Business, option indépendante et indicateurs RSE.",
+      "status": "TO_PLAN",
+      "priority": "P4",
+      "type": "feature",
+      "persona": "Propriétaires, conciergeries et artisans",
+      "phase": "Évolution future",
+      "addedAt": "2026-12-07",
+      "updatedAt": "2026-12-07",
+      "nextAction": "Faire arbitrer tarifs, quotas, droits et conditions d’activation dans PLS-BILL-001.",
+      "dependencies": [
+        "PLS-GES-008",
+        "PLS-GES-009",
+        "PLS-BILL-001"
+      ],
+      "files": [
+        "docs/conception-planetls-gestion.md"
+      ],
+      "progressLabel": "Conception fonctionnelle validée — implémentation non commencée",
+      "source": "27 arbitrages validés par la propriétaire le 7 décembre 2026"
     }
   ]
 }
@@ -8170,6 +8551,8 @@ Une ligne ne passe à `✅` que si :
 | AAAA-MM-JJ | Produit / Technique / UX / Go-to-market | Formulation courte   | Données ou arbitrage | Options écartées et raison concise | Code, données, roadmap, utilisateurs | Nom/rôle    |
 
 ### Journal consolidé
+
+Décision GES-01 du 7 décembre 2026 — Consolider les 27 arbitrages validés par la propriétaire et inscrire GES-02 à GES-12. PlanetLS Gestion réutilise le socle existant. Le périmètre de lancement et les conditions commerciales restent ouverts. ARB-04 et NO-GO bêta maintenus.
 
 Décision FIN-ADMIN-02 du 5 décembre 2026 — Sauvegarder FIN-ADMIN-01 dans `66873781`, confirmer le risque de fiche utilisateur obsolète sur doubles, puis lier sélection, fiche validée et cible de mutation avec annulation/versionnement des lectures et verrou immédiat des actions. Préserver les autorisations serveur et préparer FIN-ADMIN-03 sans écriture Cloud. Travaux Artisan parallèles exclus ; validation globale TypeScript restante après Cline, NO-GO bêta maintenu.
 
@@ -10086,4 +10469,12 @@ Prochaine étape recommandée : ouvrir ensuite un lot distinct soit sur le regro
 - Cohérence DB/Auth/Storage non démontrée.
 
 **S0 reste PARTIEL — P0 Critique. NO-GO distant et bêta maintenus.**
+
+#### Reprise S0 hors Docker sur le poste professionnel — 7 décembre 2026
+
+**✅ Contrôles locaux.** Aucun binaire PostgreSQL attendu résolu dans le PATH, aucun dossier ni clé d’installation PostgreSQL standard et aucun service PostgreSQL visible. C: mesuré à 32,95 Gio libres dans cette session ; mémoire libre non mesurable via CIM (accès refusé). Syntaxe des scripts PowerShell 02C et 05C vérifiée, test du vérificateur Storage synthétique 3/3 PASS. Les archives privées n’ont pas été rouvertes. Le PASS de restauration synthétique sous 17.6 et les preuves d’intégrité des exports réels restent ceux rapportés par la propriétaire.
+
+**✅ Complément de prévol.** Le guide impose désormais la vérification des empreintes et des approbations booléennes avant la lecture de la TOC et à nouveau avant l’import. Le contrôle SQL de cible vérifie aussi l’absence de base supplémentaire et d’objets applicatifs avant écriture ; son exécution sur PostgreSQL reste à qualifier. Les deux blocs PowerShell passent l’analyse syntaxique. Sur fichiers fictifs, le contrôle d’intégrité accepte une revue cohérente, refuse une approbation textuelle et refuse une TOC altérée. WSL est visible dans le PATH, mais aucune inscription utilisateur n’a été constatée dans le registre standard et aucune commande Hyper-V, VirtualBox ou VMware testée n’a été résolue. Aucune VM isolée n’a été identifiée sur ce poste.
+
+**Décision et suite.** Préparer une VM Linux jetable existante sur un poste interne autorisé, déconnectée au niveau de l’hyperviseur après préparation de PostgreSQL 17.11 et des extensions exactes. Les commandes PowerShell et la reprise de la revue privée 02C sont dans le [guide Cloud/local](developpement-cloud-local.md#reprise-du-7-décembre-sans-docker). Prochaine preuve attendue : synthétique sur 17.11, puis restauration réelle privée avec comparaison et matrice RLS. Restent aussi à démontrer la restitution Auth/MFA, Vault, Storage, la cohérence du point de restauration et la résolution de l’incident ACL. Aucune cible créée et aucune restauration réelle exécutée. **S0 et SEC-MFA-01C restent 🟠 Partiel — P0 Critique. NO-GO distant et bêta maintenus.**
 
