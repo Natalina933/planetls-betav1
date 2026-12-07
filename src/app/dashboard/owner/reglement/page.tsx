@@ -27,10 +27,11 @@ export default function OwnerReglementPage() {
       setError(null);
       setInvoices([]);
       try {
-        const response = await fetch("/api/invoices?limit=200", { cache: "no-store", signal: controller.signal });
+        const response = await fetch("/api/invoices?limit=200&requireAvailability=true", { cache: "no-store", signal: controller.signal });
         if (!response.ok) {
           if (!controller.signal.aborted) setError(response.status === 403 ? "Vous n’avez pas accès à ces règlements." :
-            response.status === 401 ? "Votre session a expiré. Reconnectez-vous." : "Impossible de charger vos règlements. Réessayez dans un instant.");
+            response.status === 401 ? "Votre session a expiré. Reconnectez-vous." :
+              response.status === 503 ? "La source des factures est temporairement indisponible. Réessayez dans un instant." : "Impossible de charger vos règlements. Réessayez dans un instant.");
           return;
         }
         const payload: unknown = await response.json();

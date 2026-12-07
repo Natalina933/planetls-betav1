@@ -47,7 +47,7 @@ test("Règlements : données, filtres, historique et rendu desktop/mobile sans m
   await expect(table.getByText("BROUILLON-999")).toHaveCount(0);
   await expect(table.getByText("ANNULÉE-999")).toHaveCount(0);
   await expect(page.getByText("PlanetLS n’encaisse pas vos prestations.", { exact: false })).toBeVisible();
-  expect(state.requests).toContain("/api/invoices?limit=200");
+  expect(state.requests).toContain("/api/invoices?limit=200&requireAvailability=true");
   await page.getByLabel("Afficher", { exact: true }).selectOption("recorded");
   await expect(table.locator("tbody tr")).toHaveCount(2);
   await expect(table.getByText("FAC-002")).toBeVisible();

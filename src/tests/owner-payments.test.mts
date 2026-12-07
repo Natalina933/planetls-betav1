@@ -5,6 +5,29 @@ import { readFileSync } from "node:fs";
 import ts from "typescript";
 import { filterPaymentInvoices, hasOutstandingPayment, isOverduePayment, type PaymentInvoice } from "../app/dashboard/owner/reglement/paymentPresentation.ts";
 import { invoiceTotals } from "../app/dashboard/owner/factures/invoicePresentation.ts";
+import { validateInvoicePaymentAmount } from "../app/lib/invoicePaymentAmount.ts";
+
+test("Préparation FIN-OWNER-03 : vérifier la devise, le fractionnement et le solde courant", () => {
+  const invoice = { currency: "EUR", totalAmount: 100.30, paidAmount: 40.10, balanceAmount: 60.20 };
+  const payment = { currency: "EUR", amount: 0.10 };
+  assert.deepEqual(validateInvoicePaymentAmount(invoice, payment, true), {
+    ok: true, paidAmount: 40.20, balanceAmount: 60.10,
+  });
+  assert.deepEqual(validateInvoicePaymentAmount(invoice, payment, false), { ok: false, reason: "partial_payment_disallowed" });
+  assert.deepEqual(validateInvoicePaymentAmount(invoice, { ...payment, amount: 60.20 }, false), {
+    ok: true, paidAmount: 100.30, balanceAmount: 0,
+  });
+  assert.deepEqual(validateInvoicePaymentAmount(invoice, { ...payment, amount: 60.21 }, true), { ok: false, reason: "balance_conflict" });
+  assert.deepEqual(validateInvoicePaymentAmount(invoice, { ...payment, currency: "USD" }, true), { ok: false, reason: "invalid_payment" });
+  for (const amount of [0, -1, 0.001, Infinity, NaN]) {
+    assert.deepEqual(validateInvoicePaymentAmount(invoice, { ...payment, amount }, true), { ok: false, reason: "invalid_payment" });
+  }
+  for (const balanceAmount of [null, 60.21, -1]) {
+    assert.deepEqual(validateInvoicePaymentAmount({ ...invoice, balanceAmount }, payment, true), {
+      ok: false, reason: "invoice_unavailable",
+    });
+  }
+});
 
 const row = (values: Partial<PaymentInvoice> = {}): PaymentInvoice => ({
   id: "invoice", invoice_number: "FAC-001", status: "issued", total_amount: 100,
@@ -58,12 +81,13 @@ test("API factures réutilisée : propriétaire courant imposé, refus avant lec
   for (const role of ["owner", "owner_pro"]) {
     const calls: unknown[][] = [];
     let allowed = true;
+    let dbError: { code: string } | null = null;
     const query = {
       select: () => query,
       order: () => query,
       limit: (value: number) => { calls.push(["limit", value]); return query; },
       eq: (key: string, value: string) => { calls.push(["eq", key, value]); return query; },
-      then: (resolve: (value: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(resolve),
+      then: (resolve: (value: unknown) => unknown) => Promise.resolve({ data: [], error: dbError }).then(resolve),
     };
     const db = { from: (table: string) => { calls.push(["from", table]); return query; } };
     const exports: { GET?: (request: Request) => Promise<Response> } = {};
@@ -77,6 +101,14 @@ test("API factures réutilisée : propriétaire courant imposé, refus avant lec
     const response = await exports.GET!(new NextRequest(`http://localhost/api/invoices?limit=200&ownerProfileId=${other}`));
     assert.equal(response.status, 200);
     assert.deepEqual(calls, [["from", "invoices"], ["limit", 200], ["eq", "owner_profile_id", owner]]);
+    for (const code of ["PGRST205", "PGRST204", "42P01"]) {
+      dbError = { code };
+      const unavailable = await exports.GET!(new NextRequest("http://localhost/api/invoices?requireAvailability=true"));
+      assert.equal(unavailable.status, 503);
+      const legacy = await exports.GET!(new NextRequest("http://localhost/api/invoices"));
+      assert.equal(legacy.status, 200);
+      assert.deepEqual(await legacy.json(), []);
+    }
     allowed = false;
     calls.length = 0;
     assert.equal((await exports.GET!(new NextRequest("http://localhost/api/invoices?limit=200"))).status, 403);

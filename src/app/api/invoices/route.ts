@@ -209,6 +209,7 @@ export async function GET(req: NextRequest) {
     }
 
     const url = new URL(req.url);
+    const requireAvailability = url.searchParams.get("requireAvailability") === "true";
     const status = url.searchParams.get("status");
     const quoteId = url.searchParams.get("quoteId");
     const providerInterventionId = url.searchParams.get("providerInterventionId");
@@ -256,7 +257,10 @@ export async function GET(req: NextRequest) {
 
     const { data, error } = await query;
     if (error) {
-      if (error.code === "PGRST205" || error.code === "PGRST204" || error.code === "42P01") {
+      if (MISSING_TABLE_CODES.has(error.code ?? "")) {
+        if (requireAvailability) {
+          return NextResponse.json({ error: "Source des factures indisponible." }, { status: 503 });
+        }
         return NextResponse.json([]);
       }
       console.error("[GET /api/invoices] DB error:", error);
