@@ -26,6 +26,8 @@ export interface ManualCreateFormState {
   amenities: string;
   description: string;
   platform: string;
+  platforms?: string[];
+  amenityList?: string[];
   status: string;
   photo: string;
   photos: string[];
@@ -53,6 +55,8 @@ export interface FormState {
   address: string;
   city: string;
   platform: string;
+  platforms?: string[];
+  amenityList?: string[];
   photo?: string;
   photos?: string[];
   status: string;
@@ -139,6 +143,8 @@ function toManualFormState(
     amenities: form.equipments,
     description: form.description,
     platform: form.platform,
+    platforms: form.platforms,
+    amenityList: form.amenityList,
     status: form.status,
     photo: form.photo ?? "",
     photos: form.photos ?? (form.photo ? [form.photo] : []),
@@ -187,6 +193,7 @@ function splitPlatforms(value: string) {
 export function buildManualHousingDraft(form: ManualCreateFormState): ConciergeHousing {
   const normalizedPhotos = form.photos.map((photo) => photo.trim()).filter(Boolean);
   const primaryPhoto = form.photo.trim() || normalizedPhotos[0] || null;
+  const platforms = form.platforms ?? splitPlatforms(form.platform);
 
   return {
     id: 0,
@@ -194,7 +201,7 @@ export function buildManualHousingDraft(form: ManualCreateFormState): ConciergeH
     nom_logement: form.housingName.trim(),
     ville: form.city.trim(),
     adresse: form.addressLine1.trim(),
-    plateforme: splitPlatforms(form.platform)[0] ?? form.platform.trim() ?? null,
+    plateforme: form.platforms ? form.platform.trim() || null : platforms[0] ?? null,
     statut: form.status.trim() || "Brouillon",
     photo_principale: primaryPhoto,
     created_at: null,
@@ -222,7 +229,7 @@ export function buildManualHousingDraft(form: ManualCreateFormState): ConciergeH
     },
     characteristics: {
       propertyType: form.propertyType.trim(),
-      platforms: splitPlatforms(form.platform),
+      platforms,
       photos: normalizedPhotos.length > 0 ? normalizedPhotos : primaryPhoto ? [primaryPhoto] : [],
       surfaceSqm: toOptionalNumber(form.surfaceSqm),
       roomCount: toOptionalNumber(form.roomCount),
@@ -241,7 +248,7 @@ export function buildManualHousingDraft(form: ManualCreateFormState): ConciergeH
       nonSmoking: false,
       barbecue: false,
       chequeRequired: false,
-      amenities: splitAmenities(form.amenities),
+      amenities: form.amenityList ?? splitAmenities(form.amenities),
       description: form.description.trim(),
     },
     stockManagement: EMPTY_HOUSING_STOCK_MANAGEMENT,

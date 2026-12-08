@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/app/lib/dbServer";
 import { asLooseSupabaseClient } from "@/app/api/_shared/untypedSupabase";
 import { resolveCommercialAccess as resolveHousingAccess } from "@/server/auth/commercialAccess";
-import { canAccessHousing } from "@/types/housing";
+import { canAccessHousing, validateHousingChoices } from "@/types/housing";
 import { guardHousingWriteAccess } from "@/app/lib/housingWriteGuards";
 
 const dbAny = asLooseSupabaseClient(db);
@@ -180,10 +180,33 @@ export async function PATCH(
       updateObj.proprietaire = guardedOwnership.proprietaire;
     }
 
+    const ownerWrite = role === "owner" || role === "owner_pro";
+    if (ownerWrite && updateObj.infos && typeof updateObj.infos === "object" && !Array.isArray(updateObj.infos)) {
+      const current = existingHousing.infos as Record<string, unknown> | null;
+      const incoming = updateObj.infos as Record<string, unknown>;
+      const primary = "plateforme" in updateObj ? updateObj.plateforme : existingHousing.plateforme;
+      const validationError = validateHousingChoices(incoming.platforms, incoming.amenities ?? incoming.equipements, primary);
+      if (validationError) return NextResponse.json({ error: validationError }, { status: 400 });
+
+      const infos = { ...current, ...incoming };
+      if (Array.isArray(incoming.platforms)) {
+        if ("plateformes" in infos) infos.plateformes = incoming.platforms;
+        if ("platform" in infos) infos.platform = cleanString(primary) || null;
+      }
+      const amenities = incoming.amenities ?? incoming.equipements;
+      if (Array.isArray(amenities)) {
+        infos.amenities = amenities;
+        infos.equipements = amenities;
+      }
+      updateObj.infos = infos;
+    }
+
     if ("nom_logement" in updateObj) updateObj.nom_logement = cleanString(updateObj.nom_logement);
     if ("ville" in updateObj) updateObj.ville = cleanString(updateObj.ville);
     if ("adresse" in updateObj) updateObj.adresse = cleanString(updateObj.adresse);
-    if ("plateforme" in updateObj) updateObj.plateforme = cleanString(updateObj.plateforme);
+    if ("plateforme" in updateObj) {
+      updateObj.plateforme = cleanString(updateObj.plateforme) || (ownerWrite ? null : "");
+    }
     if ("photo_principale" in updateObj) updateObj.photo_principale = cleanString(updateObj.photo_principale);
 
     if (Object.keys(updateObj).length === 0) {

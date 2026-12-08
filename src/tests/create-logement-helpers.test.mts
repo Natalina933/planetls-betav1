@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { normalizeHousingRow, readHousingPlatforms, validateHousingChoices, type HousingRow } from "../types/housing.ts";
 
 import {
   buildCreateLogementPayload,
@@ -7,6 +8,46 @@ import {
   createInitialManualForm,
   validateCreateLogementForm,
 } from "../app/dashboard/concierge/logements/create/createLogementHelpers.ts";
+
+test("les choix propriétaires conservent les valeurs historiques et les noms libres", () => {
+  const platform = "Office local, réseau côtier";
+  assert.deepEqual(readHousingPlatforms({
+    platforms: ["Airbnb", platform],
+    plateformes: ["Booking", "Airbnb"],
+    platform,
+  }, "Direct"), ["Airbnb", platform, "Booking", "Direct"]);
+  assert.deepEqual(readHousingPlatforms({ platform: "Booking, Abritel" }, null), ["Booking", "Abritel"]);
+  assert.deepEqual(readHousingPlatforms({}, "Canal historique"), ["Canal historique"]);
+  const legacy: HousingRow = {
+    id: 1, external_id: null, nom_logement: null, ville: null, adresse: null,
+    plateforme: null, statut: null, photo_principale: null,
+    infos: { amenities: ["Wi-Fi"], equipements: "Piscine, Parking privé" },
+    proprietaire: null, location: null, menage: null, planning: null, documents: null,
+    contrat: null, tarifs: null, notes: null, created_at: null, updated_at: null,
+  };
+  assert.deepEqual(normalizeHousingRow(legacy).characteristics.amenities, ["Wi-Fi", "Piscine", "Parking privé"]);
+  const payload = buildCreateLogementPayload({
+    ...createInitialManualForm("manager-1"),
+    platform: "",
+    platforms: ["Booking", platform],
+    amenityList: ["Wi-Fi", "Jeux, livres et BD"],
+  });
+  assert.equal(payload.plateforme, null);
+  assert.deepEqual((payload.infos as Record<string, unknown>).platforms, ["Booking", platform]);
+  assert.deepEqual((payload.infos as Record<string, unknown>).amenities, ["Wi-Fi", "Jeux, livres et BD"]);
+  assert.deepEqual((payload.infos as Record<string, unknown>).equipements, ["Wi-Fi", "Jeux, livres et BD"]);
+});
+
+test("le contrat serveur refuse les listes invalides et une principale hors sélection", () => {
+  assert.equal(validateHousingChoices(undefined, undefined, "Airbnb"), null);
+  assert.equal(validateHousingChoices(["Airbnb", "Gîtes de France"], ["Piscine", "Coffre à jouets"], null), null);
+  assert.equal(validateHousingChoices(["Airbnb"], [], "Airbnb"), null);
+  assert.match(validateHousingChoices("Airbnb", [], null) ?? "", /plateformes de diffusion/);
+  assert.match(validateHousingChoices([], [" "], null) ?? "", /équipements/);
+  assert.match(validateHousingChoices(undefined, "Piscine, Parking privé", null) ?? "", /équipements/);
+  assert.match(validateHousingChoices(["Airbnb"], [], "Expedia") ?? "", /faire partie/);
+  assert.match(validateHousingChoices([], [], false) ?? "", /nom de plateforme/);
+});
 
 test("validateCreateLogementForm enforces the guided manual flow", () => {
   const form = createInitialManualForm("manager-1");

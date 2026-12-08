@@ -54,12 +54,12 @@ import {
   Wifi,
 } from "lucide-react";
 import { Avatar } from "@/components/ui/Avatar";
+import { HousingPlatformChoices } from "@/app/components/dashboard/housing/HousingMultiChoice";
 import { toHousingPhotoUrl } from "@/app/lib/housingPhotoUrl";
 import styles from "../../../concierge/logements/[id]/FicheLogement.module.scss";
 import type { ConciergeHousing, HousingBathroomInfo, HousingRow } from "@/types/housing";
 import {
   buildHousingMutationPayload,
-  HOUSING_PLATFORM_OPTIONS,
   HOUSING_PROPERTY_TYPE_OPTIONS,
   HOUSING_STATUS_EXPLANATIONS,
   normalizeHousingRow,
@@ -928,28 +928,6 @@ export default function OwnerHousingDetailPage() {
     });
   }
 
-  function togglePlatformSelection(platform: string, checked: boolean) {
-    applyDraftUpdate((current) => {
-      const currentPlatforms = current.characteristics.platforms?.length
-        ? current.characteristics.platforms
-        : current.plateforme
-          ? [current.plateforme]
-          : [];
-      const platforms = checked
-        ? Array.from(new Set([...currentPlatforms, platform]))
-        : currentPlatforms.filter((item) => item !== platform);
-
-      return {
-        ...current,
-        plateforme: platforms[0] ?? "",
-        characteristics: {
-          ...current.characteristics,
-          platforms,
-        },
-      };
-    });
-  }
-
   function addHousekeepingTask() {
     const task = newHousekeepingTask.trim();
     if (!task) return;
@@ -1344,11 +1322,8 @@ export default function OwnerHousingDetailPage() {
       .filter((subcategory) => subcategory.items.length > 0),
   })).filter((category) => category.subcategories.length > 0);
   const statusLabel = formatHousingStatus(draft.statut);
-  const selectedPlatforms = draft.characteristics.platforms?.length
-    ? draft.characteristics.platforms
-    : draft.plateforme
-      ? [draft.plateforme]
-      : [];
+  const selectedPlatforms = draft.characteristics.platforms ?? [];
+  const additionalEquipments = equipments.filter((item) => !FEATURED_EQUIPMENT_LABELS.some((featured) => featured === item));
   const PropertyTypeIcon = PROPERTY_TYPE_ICONS[getPropertyTypeIconKey(draft.characteristics.propertyType)];
   const customHousekeepingTasks = getCustomChecklistTasks(draft.services.checklist);
   const housekeepingTasks = [...HOUSEKEEPING_CHECKLIST_ITEMS, ...customHousekeepingTasks];
@@ -2028,24 +2003,16 @@ export default function OwnerHousingDetailPage() {
                       </label>
                     </div>
 
-                    <section className={styles.propertyChoiceSection}>
-                      <div className={styles.propertyChoiceHeader}>
-                        <div><strong>Plateformes de diffusion</strong><small>Indiquez où ce logement est proposé à la réservation.</small></div>
-                        <span>{selectedPlatforms.length} sélectionnée{selectedPlatforms.length > 1 ? "s" : ""}</span>
-                      </div>
-                      <div className={styles.propertyPlatformGrid}>
-                        {HOUSING_PLATFORM_OPTIONS.map((option) => {
-                          const checked = selectedPlatforms.includes(option);
-                          return (
-                            <label className={`${styles.propertyPlatformItem} ${checked ? styles.propertyPlatformItemActive : ""}`} key={option}>
-                              <input className={styles.propertyChoiceInput} type="checkbox" checked={checked} disabled={!editing} onChange={(event) => togglePlatformSelection(option, event.target.checked)} />
-                              <span className={styles.propertyChoiceCheck} aria-hidden="true" />
-                              <strong>{option}</strong>
-                            </label>
-                          );
-                        })}
-                      </div>
-                    </section>
+                    <HousingPlatformChoices
+                      selected={selectedPlatforms}
+                      primary={draft.plateforme ?? ""}
+                      disabled={!editing}
+                      onChange={(platforms, plateforme) => applyDraftUpdate((current) => ({
+                        ...current,
+                        plateforme,
+                        characteristics: { ...current.characteristics, platforms },
+                      }))}
+                    />
                     <div className={styles.statusVisibilityPanel}>
                       <div><strong>Statut et visibilité</strong><small>Choisissez la situation actuelle du logement.</small></div>
                       <div className={styles.statusVisibilityChoices}>
@@ -2370,7 +2337,18 @@ export default function OwnerHousingDetailPage() {
                       })}
                     </div>
                   </section>
-                  <div className={styles.customEquipmentRow}>
+                    {additionalEquipments.length > 0 && (
+                      <div className={styles.propertyEquipmentList}>
+                        {additionalEquipments.map((item) => (
+                          <label className={`${styles.propertyEquipmentItem} ${styles.propertyEquipmentItemActive}`} key={item}>
+                            <input className={styles.propertyEquipmentInput} type="checkbox" checked disabled={!editing} onChange={() => toggleEquipment(item)} />
+                            <span className={styles.propertyEquipmentCheck} aria-hidden="true" />
+                            <span className={styles.propertyEquipmentName}>{item}</span>
+                          </label>
+                        ))}
+                      </div>
+                    )}
+                    <div className={styles.customEquipmentRow}>
                     <label><span>Autres équipements</span><input value={newEquipment} disabled={!editing} onChange={(event) => setNewEquipment(event.target.value)} placeholder="Ex. jeu de société, plancha..." /></label>
                     <button type="button" disabled={!editing || !newEquipment.trim()} onClick={addCustomEquipment}><Plus size={16} /> Ajouter</button>
                   </div>

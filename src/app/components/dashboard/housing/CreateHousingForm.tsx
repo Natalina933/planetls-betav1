@@ -6,12 +6,18 @@ import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { ArrowLeft, Building2, Camera, Check, ChevronRight, Home, MapPin, Save, Sparkles, Users } from "lucide-react";
 import HousingPhotoManager from "./HousingPhotoManager";
+import { HousingMultiChoice, HousingPlatformChoices } from "./HousingMultiChoice";
+import { HOUSING_EQUIPMENT_LABELS } from "@/app/lib/housingEquipmentCatalog";
+import { validateHousingChoices } from "@/types/housing";
 import { removeHousingPhoto } from "@/app/lib/housingPhotoUrl";
 import { type FormState, buildCreateLogementPayload, buildCreateLogementSummary, validateCreateLogementForm } from "@/app/dashboard/concierge/logements/create/createLogementHelpers";
 import styles from "./CreateHousingForm.module.scss";
 
 type Props = { redirectPath: string };
-const initialForm: FormState = { name: "", propertyType: "Appartement", description: "", surface: "", capacity: "", bedrooms: "", equipments: "", address: "", city: "", platform: "Airbnb", photo: "", photos: [], status: "pret" };
+const initialForm: FormState = { name: "", propertyType: "Appartement", description: "", surface: "", capacity: "", bedrooms: "", equipments: "", address: "", city: "", platform: "", platforms: [], amenityList: [], photo: "", photos: [], status: "pret" };
+const commonEquipment = HOUSING_EQUIPMENT_LABELS.filter((item) =>
+  ["Wi-Fi", "Climatisation", "Télévision", "Lave-linge", "Lave-vaisselle", "Piscine", "Parking privé", "Boîte à clés"].includes(item),
+);
 
 export default function CreateHousingForm({ redirectPath }: Props) {
   const router = useRouter();
@@ -56,7 +62,8 @@ export default function CreateHousingForm({ redirectPath }: Props) {
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     const userId = session?.user?.id;
-    const validationError = validateCreateLogementForm(form, userId);
+    const validationError = validateCreateLogementForm(form, userId) ??
+      validateHousingChoices(form.platforms, form.amenityList, form.platform);
     if (validationError) { setError(validationError); setSuccess(""); return; }
     setSaving(true); setError(""); setSuccess("");
     try {
@@ -105,16 +112,18 @@ export default function CreateHousingForm({ redirectPath }: Props) {
             <label><span>Surface (m²)</span><input type="number" id="surface" name="surface" value={form.surface} onChange={handleChange} min="1" placeholder="180" /></label>
             <label><span>Capacité maximale</span><input type="number" id="capacity" name="capacity" value={form.capacity} onChange={handleChange} min="1" placeholder="6" /></label>
             <label><span>Chambres</span><input type="number" id="bedrooms" name="bedrooms" value={form.bedrooms} onChange={handleChange} min="0" placeholder="3" /></label>
-            <label className={styles.fieldWide}><span>Plateforme principale</span><select name="platform" id="platform" value={form.platform} onChange={handleChange}><option>Airbnb</option><option>Booking</option><option>Abritel</option><option>Direct</option></select></label>
           </div>
+          <HousingPlatformChoices selected={form.platforms ?? []} primary={form.platform}
+            onChange={(platforms, platform) => setForm((previous) => ({ ...previous, platforms, platform }))} />
         </section>
 
         <section className={styles.formSection}>
           {sectionTitle("04", <Sparkles size={19} />, "Mise en valeur", "Description et équipements", "Ajoutez les éléments qui rendent cette fiche immédiatement utile.")}
           <div className={styles.fields}>
             <label className={styles.fieldFull}><span>Description</span><textarea id="description" name="description" value={form.description} onChange={handleChange} rows={4} placeholder="Décrivez l’ambiance, la situation et les points forts du logement…" /></label>
-            <label className={styles.fieldFull}><span>Équipements principaux</span><input id="equipments" name="equipments" value={form.equipments} onChange={handleChange} placeholder="Ex. Piscine, climatisation, Wi-Fi, parking" /><small>Séparez les équipements par une virgule.</small></label>
           </div>
+          <HousingMultiChoice title="Équipements principaux" options={commonEquipment} selected={form.amenityList ?? []}
+            customLabel="Autre équipement" onChange={(amenityList) => setForm((previous) => ({ ...previous, amenityList }))} />
           <div className={styles.photoBlock}><div className={styles.photoIntro}><Camera size={19} /><div><strong>Photos du logement</strong><span>Ajoutez des visuels de qualité et choisissez la photo principale.</span></div></div><HousingPhotoManager editing photos={housingPhotos} primaryPhoto={form.photo ?? null} housingId="draft" uploading={photoUploading} title="Galerie photos" helperText="Vous pourrez réorganiser la galerie depuis la fiche." onUpload={uploadHousingPhotos} onSetPrimary={setPrimaryHousingPhoto} onRemove={removePhoto} /></div>
         </section>
       </div>

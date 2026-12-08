@@ -3,7 +3,7 @@ import { db } from "@/app/lib/dbServer";
 import { resolveCommercialAccess as resolveHousingAccess } from "@/server/auth/commercialAccess";
 import type { Json } from "@/types/supabase";
 import type { ConciergeHousing, HousingInsert } from "@/types/housing";
-import { buildHousingMutationPayload, canAccessHousing } from "@/types/housing";
+import { buildHousingMutationPayload, canAccessHousing, validateHousingChoices } from "@/types/housing";
 import { EMPTY_HOUSING_STOCK_MANAGEMENT } from "@/app/lib/housingStock";
 import { guardHousingWriteAccess } from "@/app/lib/housingWriteGuards";
 
@@ -99,6 +99,7 @@ function coerceIncomingPayload(rawBody: unknown, userId: string): HousingInsert 
       },
       characteristics: {
         propertyType: body.characteristics?.propertyType ?? "",
+        platforms: body.characteristics?.platforms ?? (body.plateforme ? [body.plateforme] : []),
         photos: body.characteristics?.photos ?? [],
         surfaceSqm: body.characteristics?.surfaceSqm ?? null,
         roomCount: body.characteristics?.roomCount ?? null,
@@ -198,6 +199,12 @@ export async function POST(req: NextRequest) {
 
     if (!cleanString(payload.nom_logement)) {
       return NextResponse.json({ error: "Le nom du logement est obligatoire." }, { status: 400 });
+    }
+
+    if (role === "owner" || role === "owner_pro") {
+      const infos = payload.infos as Record<string, unknown> | null;
+      const error = validateHousingChoices(infos?.platforms, infos?.amenities ?? infos?.equipements, rawBody.plateforme ?? payload.plateforme);
+      if (error) return NextResponse.json({ error }, { status: 400 });
     }
 
     const guardedOwnership = guardHousingWriteAccess({

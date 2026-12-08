@@ -49,6 +49,27 @@ export const HOUSING_PLATFORM_OPTIONS = [
   "Tripadvisor",
 ] as const;
 
+export function readHousingPlatforms(infos: unknown, primary: unknown): string[] {
+  const record = asRecord(infos);
+  return [...new Set([...readChoiceValues(record.platforms, record.plateformes, record.platform), cleanString(primary)].filter(Boolean))];
+}
+
+export function validateHousingChoices(platforms: unknown, amenities: unknown, primary: unknown): string | null {
+  const validList = (value: unknown) =>
+    Array.isArray(value) && value.every((item) => typeof item === "string" && item.trim().length > 0);
+
+  if (platforms !== undefined && !validList(platforms)) return "Les plateformes de diffusion doivent être une liste de noms renseignés.";
+  if (amenities !== undefined && !validList(amenities)) return "Les équipements doivent être une liste de noms renseignés.";
+  if (platforms !== undefined && primary != null && typeof primary !== "string") {
+    return "La plateforme principale doit être un nom de plateforme.";
+  }
+  const mainPlatform = cleanString(primary);
+  if (Array.isArray(platforms) && mainPlatform && !toStringArray(platforms).includes(mainPlatform)) {
+    return "La plateforme principale doit faire partie des plateformes sélectionnées.";
+  }
+  return null;
+}
+
 export const HOUSING_STATUS_EXPLANATIONS: Record<string, string> = {
   Brouillon: "Le logement est en préparation. La fiche peut encore être complétée avant activation.",
   "En attente de validation du devis":
@@ -291,6 +312,16 @@ function toStringArray(value: unknown): string[] {
   return value.map(cleanString).filter(Boolean);
 }
 
+function readChoiceValues(canonical: unknown, ...legacy: unknown[]): string[] {
+  const values = toStringArray(canonical);
+  const aliases = [canonical, ...legacy].flatMap((value) => {
+    if (typeof value !== "string") return toStringArray(value);
+    const text = value.trim();
+    return values.includes(text) ? [text] : text.split(",").map(cleanString).filter(Boolean);
+  });
+  return [...new Set(aliases)];
+}
+
 function ensureDate(value: unknown): string {
   const candidate = cleanString(value);
   return candidate || new Date().toISOString();
@@ -454,6 +485,7 @@ export function normalizeOwnerFromProfile(
 
 export function normalizeHousingRow(row: HousingRow): ConciergeHousing {
   const infos = asRecord(row.infos);
+  const amenities = readChoiceValues(infos.amenities, infos.equipements);
   const proprietaire = asRecord(row.proprietaire);
   const location = asRecord(row.location);
   const menage = asRecord(row.menage);
@@ -530,7 +562,7 @@ export function normalizeHousingRow(row: HousingRow): ConciergeHousing {
     characteristics: {
       propertyType: cleanString(infos.property_type) || cleanString(infos.categorie),
       categorie: cleanString(infos.property_type) || cleanString(infos.categorie),
-      platforms: toStringArray(infos.platforms ?? [row.plateforme].filter(Boolean)),
+      platforms: readHousingPlatforms(infos, row.plateforme),
       photos: toStringArray(infos.photos ?? [row.photo_principale].filter(Boolean)),
       surfaceSqm: toOptionalNumber(infos.surface_sqm ?? infos.superficie),
       superficie: toOptionalNumber(infos.surface_sqm ?? infos.superficie),
@@ -572,8 +604,8 @@ export function normalizeHousingRow(row: HousingRow): ConciergeHousing {
       chequeAmount: toOptionalNumber(infos.cheque_amount),
       bathroomType: cleanString(infos.bathroom_type),
       bathroomNotes: cleanString(infos.bathroom_notes),
-      amenities: toStringArray(infos.amenities ?? infos.equipements),
-      equipements: toStringArray(infos.amenities ?? infos.equipements),
+      amenities,
+      equipements: amenities,
       description: cleanString(infos.description),
     } as HousingCharacteristics,
     services: {

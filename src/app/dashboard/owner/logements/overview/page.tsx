@@ -8,13 +8,14 @@ import { DashboardSectionShell } from "@/components/dashboard";
 import { AsyncState } from "@/components/ui";
 import { useCurrentUser } from "@/app/components/hooks/useCurrentUser";
 import { toHousingPhotoUrl } from "@/app/lib/housingPhotoUrl";
+import { readHousingPlatforms } from "@/types/housing";
 import { fetchJsonOrThrow } from "../../../shared/http";
 import styles from "./page.module.scss";
 
 type HousingOverviewItem = {
   id: number; nom_logement: string | null; ville: string | null; statut: string | null;
-  photo_principale?: string | null; documents?: unknown;
-  infos?: { categorie?: string | null; capacite?: number | null; chambres?: number | null; bedroom_count?: number | null; equipements?: string[] | null; plateformes?: string[] | null; platform?: string | null; photos?: string[] | null; description?: string | null } | null;
+  photo_principale?: string | null; plateforme?: string | null; documents?: unknown;
+  infos?: { categorie?: string | null; capacite?: number | null; chambres?: number | null; bedroom_count?: number | null; equipements?: string[] | null; platforms?: string[] | null; plateformes?: string[] | null; platform?: string | null; photos?: string[] | null; description?: string | null } | null;
 };
 
 const FALLBACK_PHOTO = "/images/default-logement.png";
@@ -24,7 +25,6 @@ function stringList(value: unknown): string[] { if (Array.isArray(value)) return
 function documentCount(value: unknown) { if (Array.isArray(value)) return value.length; if (!value || typeof value !== "object") return 0; const items = (value as { items?: unknown }).items; return Array.isArray(items) ? items.length : 0; }
 function photoCount(housing: HousingOverviewItem) { return (Array.isArray(housing.infos?.photos) ? housing.infos.photos.length : 0) + (housing.photo_principale ? 1 : 0); }
 function hasCoreInfo(housing: HousingOverviewItem) { return Boolean(housing.nom_logement?.trim() && housing.ville?.trim() && housing.infos?.categorie?.trim() && Number(housing.infos?.capacite ?? 0) > 0); }
-function platforms(housing: HousingOverviewItem) { const direct = stringList(housing.infos?.plateformes); return direct.length ? direct : stringList(housing.infos?.platform); }
 function missingItems(housing: HousingOverviewItem) { return [!hasCoreInfo(housing) ? "informations" : "", photoCount(housing) === 0 ? "photos" : "", stringList(housing.infos?.equipements).length === 0 ? "équipements" : ""].filter(Boolean); }
 function photoUrl(housing: HousingOverviewItem) { const photo = housing.photo_principale?.trim(); return photo ? toHousingPhotoUrl(photo, housing.id) : FALLBACK_PHOTO; }
 
@@ -53,7 +53,7 @@ export default function OwnerHousingOverviewPage() {
   const activeCount = housings.filter((housing) => isActive(housing.statut)).length;
   const withPhotos = housings.filter((housing) => photoCount(housing) > 0).length;
   const withDocuments = housings.filter((housing) => documentCount(housing.documents) > 0).length;
-  const withPlatforms = housings.filter((housing) => platforms(housing).length > 0).length;
+  const withPlatforms = housings.filter((housing) => readHousingPlatforms(housing.infos, housing.plateforme).length > 0).length;
   const readyCount = housings.filter((housing) => isActive(housing.statut) && missingItems(housing).length === 0).length;
   const completionPercentage = total > 0 ? Math.round((readyCount / total) * 100) : 0;
   const priorities = housings
