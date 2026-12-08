@@ -14,6 +14,96 @@ const personas = [
   { role: "admin", category: "admin", label: "Administration" },
 ];
 const fingerprint = (value) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+const individualAccounts = new Map([
+  ["owner-b", {
+    role: "owner", category: "proprietaire", label: "Propriétaire B",
+    email: "planetls-staging-test-owner-b@planetls.test",
+    username: "staging-test-owner-b", prefix: "PLS_STAGING_OWNER_B",
+  }],
+]);
+const profileFields = "id,email,username,role,category,status,onboarding_complete";
+
+export async function provisionIndividualAccount({ account, apply, client, findAuth, credentials }) {
+  const persona = individualAccounts.get(account);
+  if (!persona) throw new Error("Compte de recette individuel inconnu.");
+  const { email, username } = persona;
+  const profileQuery = () => client.from("profiles").select(profileFields);
+  const readProfile = async (id) => {
+    const { data, error } = await profileQuery().eq(id ? "id" : "email", id || email).maybeSingle();
+    if (error) throw new Error("Lecture ciblée du profil impossible.");
+    return data;
+  };
+  const assertIdentity = (user, profile) => {
+    assertTestIdentity(user, profile, persona, email);
+    if (user && (user.email !== email || user.role !== "authenticated" ||
+        user.user_metadata?.role !== persona.role ||
+        user.app_metadata?.planetls_fixture_account !== account ||
+        user.app_metadata?.is_test_account !== true)) throw new Error("Identité Auth de recette non confirmée.");
+    if (profile && profile.username !== username) throw new Error("Nom de profil de recette incohérent.");
+  };
+  const readState = (user, profile, password) => {
+    if (!user) return "absent";
+    if (!password) throw new Error("Accès privé manquant. Aucune réinitialisation.");
+    const banned = Date.parse(user.banned_until ?? "") > Date.now();
+    const state = user.app_metadata?.planetls_fixture_state;
+    if (state === "pending" && banned) return profile ? "profile_ready" : "auth_ready";
+    if (state === "ready" && !banned && profile) return "ready";
+    throw new Error("État ou suspension de l’authentification incohérents. Reprise refusée.");
+  };
+  const { data: category, error: categoryError } = await client.from("categories").select("key").eq("key", persona.category).maybeSingle();
+  if (categoryError || category?.key !== persona.category) throw new Error("Catégorie propriétaire staging indisponible.");
+  let user = await findAuth(email);
+  let profile = await readProfile();
+  const { data: named, error: nameError } = await profileQuery().eq("username", username).maybeSingle();
+  if (nameError || (named && named.id !== profile?.id)) throw new Error("Nom du profil indisponible ou ambigu.");
+  assertIdentity(user, profile);
+  const password = credentials.read(persona);
+  const state = readState(user, profile, password);
+  if (!apply || state === "ready") return { state, changed: false };
+
+  if (!user) {
+    const secret = password || credentials.save(persona);
+    const { data, error } = await client.auth.admin.createUser({
+      email, password: secret, email_confirm: true, ban_duration: "87600h",
+      app_metadata: {
+        planetls_staging_test: true, is_test_account: true, environment: "staging",
+        planetls_fixture_account: account, planetls_fixture_state: "pending",
+      },
+      user_metadata: { role: persona.role, first_name: "Test permanent PlanetLS", last_name: persona.label },
+    });
+    if (error || !data?.user) throw new Error("Création Auth non confirmée. Relancer la simulation avant toute reprise.");
+    user = data.user;
+    assertIdentity(user, null);
+    if (readState(user, null, secret) !== "auth_ready") throw new Error("Suspension de l’authentification non confirmée.");
+    profile = await readProfile(user.id);
+    assertIdentity(user, profile);
+  }
+
+  if (!profile) {
+    const { error } = await client.from("profiles").insert({
+      id: user.id, email, username, role: persona.role, category: persona.category,
+      first_name: "Test permanent PlanetLS", last_name: persona.label, status: "active",
+      onboarding_complete: true, onboarding_completed_at: new Date().toISOString(),
+    });
+    if (error) throw new Error("Auth créé et suspendu. Profil non confirmé. Relancer en mode simulation.");
+    profile = await readProfile(user.id);
+    if (!profile) throw new Error("Auth suspendu. Profil absent après création.");
+    assertIdentity(user, profile);
+  }
+
+  const { data: current, error: lookupError } = await client.auth.admin.getUserById(user.id);
+  if (lookupError || !current?.user) throw new Error("Profil prêt. Auth non relu, activation suspendue.");
+  assertIdentity(current.user, profile);
+  const currentState = readState(current.user, profile, password || credentials.read(persona));
+  if (currentState === "ready") return { state: "ready", changed: false };
+  const { data, error } = await client.auth.admin.updateUserById(user.id, {
+    ban_duration: "none", app_metadata: { planetls_fixture_state: "ready" },
+  });
+  if (error || !data?.user) throw new Error("Profil prêt. Activation Auth non confirmée. Relancer la simulation.");
+  assertIdentity(data.user, profile);
+  if (readState(data.user, profile, credentials.read(persona)) !== "ready") throw new Error("Activation Auth non confirmée.");
+  return { state: "ready", changed: true };
+}
 
 export function assertTestIdentity(user, profile, persona, email) {
   if (user && (user.app_metadata?.planetls_staging_test !== true ||
@@ -27,7 +117,7 @@ export function assertTestIdentity(user, profile, persona, email) {
   }
 }
 
-export async function setupStagingTestAccounts(apply = false) {
+export async function setupStagingTestAccounts(apply = false, account) {
   if (process.env.NODE_ENV === "production" || process.env.VERCEL) throw new Error("Exécution hébergée interdite.");
   execFileSync("git", ["check-ignore", "--quiet", cloudFile], { stdio: "ignore", windowsHide: true });
   const config = readEnvFile(cloudFile);
@@ -44,6 +134,65 @@ export async function setupStagingTestAccounts(apply = false) {
   const client = createClient(origin, config.SUPABASE_SERVICE_ROLE_KEY, {
     auth: { persistSession: false, autoRefreshToken: false }, global: { fetch: guardedFetch },
   });
+  if (account) {
+    async function findAuth(email) {
+      const url = new URL("/auth/v1/admin/users", origin);
+      url.searchParams.set("filter", email);
+      url.searchParams.set("page", "1");
+      url.searchParams.set("per_page", "2");
+      const key = config.SUPABASE_SERVICE_ROLE_KEY;
+      const response = await guardedFetch(url, {
+        headers: { apikey: key, Authorization: `Bearer ${key}` },
+        signal: AbortSignal.timeout(15000),
+      });
+      if (!response.ok) throw new Error("Lecture Auth filtrée impossible.");
+      const { users } = await response.json();
+      if (!Array.isArray(users) || users.length > 1 || users.some((user) => user.email !== email)) {
+        throw new Error("Résultat Auth ambigu ou filtre indisponible.");
+      }
+      return users[0];
+    }
+    const credentials = {
+      read({ prefix, email }) {
+        const values = readEnvFile(cloudFile);
+        const storedEmail = values[`${prefix}_EMAIL`];
+        const password = values[`${prefix}_PASSWORD`];
+        if ((storedEmail || password) && (storedEmail !== email || !password)) {
+          throw new Error("Configuration privée du compte individuel incohérente.");
+        }
+        return password;
+      },
+      save(persona) {
+        if (credentials.read(persona)) throw new Error("Accès privé déjà présent. Relancer la simulation.");
+        const { prefix, email } = persona;
+        const password = randomBytes(32).toString("base64url");
+        fs.appendFileSync(cloudFile, `\n${prefix}_EMAIL=${JSON.stringify(email)}\n${prefix}_PASSWORD=${JSON.stringify(password)}\n`, "utf8");
+        return password;
+      },
+    };
+    const lockPath = "test-results/staging-test-accounts.lock";
+    let lock;
+    if (apply) {
+      execFileSync("git", ["check-ignore", "--quiet", lockPath], { stdio: "ignore", windowsHide: true });
+      fs.mkdirSync("test-results", { recursive: true });
+      lock = fs.openSync(lockPath, "wx");
+    }
+    try {
+      const result = await provisionIndividualAccount({ account, apply, client, findAuth, credentials });
+      console.log(account + " : " + ({
+        absent: "création Auth suspendue, profil puis activation prévus",
+        auth_ready: "Auth suspendu confirmé, profil puis activation à reprendre",
+        profile_ready: "profil confirmé, activation Auth à reprendre",
+        ready: "compte Auth actif et profil propriétaire confirmés",
+      })[result.state] + (apply ? "." : " (simulation sans écriture)."));
+    } finally {
+      if (lock !== undefined) {
+        fs.closeSync(lock);
+        fs.unlinkSync(lockPath);
+      }
+    }
+    return;
+  }
   async function inventory() {
     const users = [];
     for (let page = 1; ; page++) {
@@ -123,7 +272,12 @@ export async function setupStagingTestAccounts(apply = false) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  setupStagingTestAccounts(process.argv.includes("--apply-staging-test-accounts")).catch((error) => {
+  const args = process.argv.slice(2);
+  const apply = args.includes("--apply-staging-test-accounts");
+  const selected = args.filter((arg) => arg !== "--apply-staging-test-accounts");
+  const valid = selected.length === 0 || (selected.length === 2 && selected[0] === "--account" && individualAccounts.has(selected[1]));
+  (!valid ? Promise.reject(new Error("Utilisation : --account owner-b [--apply-staging-test-accounts]."))
+    : setupStagingTestAccounts(apply, selected[1])).catch((error) => {
     console.error(error instanceof Error ? error.message : "Initialisation staging refusée.");
     process.exitCode = 1;
   });
