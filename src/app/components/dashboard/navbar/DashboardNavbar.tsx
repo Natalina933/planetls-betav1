@@ -228,6 +228,8 @@ export default function DashboardNavbar({
   const dashboardHomeHref = useMemo(() => getDashboardHomeHref(userRole), [userRole]);
   const profileHref = useMemo(() => getProfileHref(userRole), [userRole]);
   const pageTitle = useMemo(() => {
+    if (pathname === "/dashboard/owner/logements/create") return "Ajouter un logement";
+
     const segments = (pathname || "")
       .split("/")
       .filter(Boolean)

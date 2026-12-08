@@ -4,13 +4,16 @@ import { encode } from "next-auth/jwt";
 const createPath = "/dashboard/owner/logements/create";
 const listPath = "/dashboard/owner/logements";
 const user = { id: "4dae1e64-5d5e-4ab7-ad7f-7eed4b3e46c9", role: "owner", firstName: "Nathalie", email: "owner@example.test" };
+const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jf2sAAAAASUVORK5CYII=", "base64");
 
-test("création propriétaire sur fixtures : sélections multiples, clavier et édition", async ({ page, context }) => {
+test("création propriétaire sur fixtures : saisie, galerie, clavier et trois formats", async ({ page, context }) => {
   test.setTimeout(240_000);
   const token = await encode({ secret: "traveler-stays-fixture-secret", salt: "authjs.session-token", token: { ...user, sub: user.id }, maxAge: 3600 });
   await context.addCookies([{ name: "authjs.session-token", value: token, domain: "127.0.0.1", path: "/", httpOnly: true }]);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
+  let photoPosts = 0;
+  let photoDeletes = 0;
   const housingPosts: Array<Record<string, unknown>> = [];
   const housingPatches: Array<Record<string, unknown>> = [];
   let savedHousing: Record<string, unknown> = {};
@@ -20,9 +23,23 @@ test("création propriétaire sur fixtures : sélections multiples, clavier et �
     if (path === "/api/auth/session") return route.fulfill({ json: { user, expires: "2099-01-01T00:00:00Z" } });
     if (path === "/api/profiles/current" || path === "/api/profiles/me") return route.fulfill({ json: user });
     if (path === "/api/weather") return route.fulfill({ status: 503, json: { error: "Météo indisponible" } });
+    if (path === "/api/housing/photos") {
+      if (request.method() === "POST") {
+        photoPosts++;
+        expect(request.postData()).toContain("draft");
+        if (photoPosts === 2) return route.fulfill({ status: 500, json: { error: "Envoi interrompu" } });
+        return route.fulfill({ json: { path: `${user.id}/draft/photo-${photoPosts}.png` } });
+      }
+      if (request.method() === "DELETE") {
+        photoDeletes++;
+        return route.fulfill({ json: { ok: true } });
+      }
+      return route.fulfill({ body: png, contentType: "image/png" });
+    }
     if (path === "/api/housing" && request.method() === "POST") {
       housingPosts.push(request.postDataJSON());
-      savedHousing = { ...housingPosts[0], id: 1 };
+      if (housingPosts.length === 1) return route.fulfill({ status: 500, json: { error: "Enregistrement temporairement indisponible." } });
+      savedHousing = { ...housingPosts[1], id: 1 };
       return route.fulfill({ status: 201, json: { id: 1 } });
     }
     if (path === "/api/housing/1") {
@@ -41,13 +58,51 @@ test("création propriétaire sur fixtures : sélections multiples, clavier et �
   await page.goto(createPath);
   const title = page.getByRole("heading", { name: "Ajouter un logement", exact: true });
   const create = page.getByRole("button", { name: "Créer le logement" });
+  const cancel = page.getByRole("link", { name: "Annuler", exact: true });
+  const back = page.getByRole("link", { name: "Retour aux logements" });
   const name = page.getByLabel("Nom du logement *");
+  const gallery = page.getByRole("region", { name: "Photos du logement" });
+  const file = gallery.getByLabel("Ajouter des photos");
   await expect(title).toBeVisible();
+  await expect(back).toHaveAttribute("href", listPath);
+  await expect(cancel).toHaveAttribute("href", listPath);
+  await expect(page.getByText("0 sur 3 renseignées")).toBeVisible();
+  await expect(page.getByLabel("Statut initial")).toHaveValue("pret");
+  await expect(page.getByText("Services", { exact: true })).toHaveCount(0);
+  await expect(gallery.getByText("JPG, PNG ou WebP. 8 Mo maximum par photo.")).toBeVisible();
+  for (const width of [1440, 768, 390]) {
+    await page.setViewportSize({ width, height: width === 390 ? 650 : 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    await page.screenshot({ path: `test-results/owner-housing-create-${width}.png`, fullPage: true, animations: "disabled" });
+  }
+
+  await file.focus();
+  await expect(file).toBeFocused();
+  expect(await file.evaluate((input) => getComputedStyle(input.parentElement!).outlineStyle)).not.toBe("none");
+  await page.keyboard.press("Tab");
+  await expect(cancel).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(create).toBeFocused();
+  expect(await create.evaluate((button) => {
+    const { x, y, width, height } = button.getBoundingClientRect();
+    return button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+  })).toBe(true);
+  await page.keyboard.press("Enter");
+  await expect(name).toBeFocused();
+  expect(housingPosts).toHaveLength(0);
+
+  await cancel.click();
+  await expect(page).toHaveURL(new RegExp(`${listPath}$`));
+  await page.goto(createPath);
   await name.fill("Villa des Pins");
   await page.getByLabel("Adresse *").fill("123 route des Pins");
   await page.getByLabel("Ville *").fill("Sainte-Maxime");
-  await page.getByLabel("Surface (m²)", { exact: true }).fill("100");
-  await page.getByLabel("Chambres", { exact: true }).fill("0");
+  await expect(page.getByText("3 sur 3 renseignées")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Villa des Pins" })).toBeVisible();
+  await create.click();
+  await expect(page.getByLabel("Surface (m²) *")).toBeFocused();
+  await page.getByLabel("Surface (m²) *").fill("100");
+  await page.getByLabel("Chambres *").fill("0");
 
   const platforms = page.getByRole("group", { name: "Plateformes de diffusion" });
   const airbnb = platforms.getByRole("checkbox", { name: "Airbnb" });
@@ -70,12 +125,35 @@ test("création propriétaire sur fixtures : sélections multiples, clavier et �
   await equipment.getByLabel("Autre équipement").fill("Coffre à jouets");
   await equipment.getByRole("button", { name: "Ajouter", exact: true }).click();
 
+  await file.setInputFiles({ name: "document.pdf", mimeType: "application/pdf", buffer: Buffer.from("fixture") });
+  await expect(gallery.getByRole("alert")).toContainText("document.pdf");
+  await file.setInputFiles({ name: "trop-lourde.png", mimeType: "image/png", buffer: Buffer.alloc(8 * 1024 * 1024 + 1) });
+  await expect(gallery.getByRole("alert")).toContainText("trop-lourde.png");
+  expect(photoPosts).toBe(0);
+  await file.setInputFiles([
+    { name: "salon.png", mimeType: "image/png", buffer: png },
+    { name: "jardin.png", mimeType: "image/png", buffer: png },
+  ]);
+  await expect(gallery.getByRole("alert")).toContainText("jardin.png");
+  await expect(gallery.getByRole("img", { name: "Photo 1 du logement" })).toBeVisible();
+  await file.setInputFiles({ name: "jardin.png", mimeType: "image/png", buffer: png });
+  await expect(gallery.getByRole("alert")).toHaveCount(0);
+  await gallery.getByRole("button", { name: "Définir la photo 2 comme principale" }).click();
+  await expect(gallery.getByRole("button", { name: "Photo 1 principale" })).toBeDisabled();
+  await gallery.getByRole("button", { name: "Retirer la photo 2" }).click();
+  await expect(gallery.getByRole("img", { name: "Photo 2 du logement" })).toHaveCount(0);
+  expect(photoDeletes).toBe(1);
+
+  await create.click();
+  await expect(page.getByRole("alert").filter({ hasText: "Enregistrement temporairement indisponible." })).toBeVisible();
+  await expect(name).toHaveValue("Villa des Pins");
   await create.click();
   await expect(page).toHaveURL(new RegExp(`${listPath}$`));
-  expect(housingPosts).toHaveLength(1);
-  expect(housingPosts[0]).toMatchObject({
+  expect(housingPosts).toHaveLength(2);
+  expect(housingPosts[1]).toMatchObject({
     statut: "pret",
     plateforme: null,
+    photo_principale: `${user.id}/draft/photo-3.png`,
     infos: { platforms: ["Booking", "Office local, réseau côtier"], amenities: ["Wi-Fi", "Piscine", "Coffre à jouets"] },
   });
 

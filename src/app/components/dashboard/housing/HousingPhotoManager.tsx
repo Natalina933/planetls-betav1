@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import { useId } from "react";
 import { FiCamera, FiStar, FiTrash2 } from "react-icons/fi";
 import { toHousingPhotoUrl } from "@/app/lib/housingPhotoUrl";
 import styles from "./HousingPhotoManager.module.scss";
@@ -13,6 +14,7 @@ type Props = {
   uploading?: boolean;
   title?: string;
   helperText?: string;
+  uploadAccept?: string;
   onUpload: (files: FileList | null) => void | Promise<void>;
   onSetPrimary: (photo: string) => void;
   onRemove: (photo: string) => void | Promise<void>;
@@ -26,28 +28,37 @@ export default function HousingPhotoManager({
   uploading = false,
   title = "Photos du logement",
   helperText = "Ajoutez plusieurs photos du logement et choisissez celle qui sera mise en avant.",
+  uploadAccept,
   onUpload,
   onSetPrimary,
   onRemove,
 }: Props) {
+  const helperId = useId();
+
   return (
     <div className={styles.wrap}>
       <div className={styles.header}>
         <div>
           <p className={styles.title}>{title}</p>
-          <p className={styles.helper}>{helperText}</p>
+          <p id={helperId} className={styles.helper}>{helperText}</p>
         </div>
 
         {editing ? (
-          <label className={styles.uploadButton}>
-            <FiCamera />
-            {uploading ? "Upload..." : "Ajouter des photos"}
+          <label className={uploadAccept ? `${styles.uploadButton} ${styles.keyboardUpload}` : styles.uploadButton}>
+            <FiCamera aria-hidden="true" />
+            {uploading ? (uploadAccept ? "Envoi en cours…" : "Upload...") : "Ajouter des photos"}
             <input
               type="file"
-              accept="image/*"
+              accept={uploadAccept ?? "image/*"}
               multiple
-              hidden
-              onChange={(event) => void onUpload(event.target.files)}
+              hidden={!uploadAccept}
+              className={uploadAccept ? styles.fileInput : undefined}
+              disabled={Boolean(uploadAccept && uploading)}
+              aria-describedby={uploadAccept ? helperId : undefined}
+              onChange={(event) => {
+                void onUpload(event.currentTarget.files);
+                if (uploadAccept) event.currentTarget.value = "";
+              }}
             />
           </label>
         ) : null}
@@ -77,11 +88,12 @@ export default function HousingPhotoManager({
                     className={styles.secondary}
                     onClick={() => onSetPrimary(photo)}
                     disabled={!editing || isPrimary}
+                    aria-label={uploadAccept ? (isPrimary ? `Photo ${index + 1} principale` : `Définir la photo ${index + 1} comme principale`) : undefined}
                   >
                     <FiStar /> Principale
                   </button>
                   {editing ? (
-                    <button type="button" className={styles.danger} onClick={() => void onRemove(photo)}>
+                    <button type="button" className={styles.danger} aria-label={uploadAccept ? `Retirer la photo ${index + 1}` : undefined} onClick={() => void onRemove(photo)}>
                       <FiTrash2 /> Retirer
                     </button>
                   ) : null}

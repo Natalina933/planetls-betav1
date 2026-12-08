@@ -51,6 +51,23 @@
   align-items: start;
 }
 
+.keyboardUpload {
+  position: relative;
+  min-height: 44px;
+
+  &:focus-within {
+    outline: var(--ds-focus-outline);
+    outline-offset: 3px;
+  }
+}
+
+.fileInput {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+}
+
 .card {
   display: grid;
   gap: 0.45rem;

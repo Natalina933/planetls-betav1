@@ -111,6 +111,8 @@ export default function DashboardLayout({
   const isOwnerPage = pathname?.startsWith("/dashboard/owner");
   const isOwnerHome = pathname === "/dashboard/owner";
 
+  const isOwnerHousingPage =
+    pathname === "/dashboard/owner/logements" || pathname === "/dashboard/owner/logements/create";
   const isCompactOwnerPage =
     pathname === "/dashboard/owner/missions/voyageurs" ||
     pathname === "/dashboard/owner/planning" ||
@@ -120,7 +122,7 @@ export default function DashboardLayout({
     pathname === "/dashboard/owner/messages" ||
     pathname === "/dashboard/owner/documents" ||
     pathname === "/dashboard/owner/devis" ||
-    pathname === "/dashboard/owner/logements";
+    isOwnerHousingPage;
 
   const isConciergeHome = pathname === "/dashboard/concierge";
   const isConciergePage = pathname?.startsWith("/dashboard/concierge");
@@ -570,7 +572,7 @@ export default function DashboardLayout({
 
         {isOwnerPage && pathname !== "/dashboard/owner" ? (
           isCompactOwnerPage ? (
-            <div className={pathname === "/dashboard/owner/logements" ? "owner-business-shortcuts owner-housing-shortcuts" : "owner-business-shortcuts"}>
+            <div className={isOwnerHousingPage ? "owner-business-shortcuts owner-housing-shortcuts" : "owner-business-shortcuts"}>
               <DashboardBottomNav
                 items={ownerBottomNavItems}
                 ariaLabel="Navigation propriétaire"
