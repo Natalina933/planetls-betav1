@@ -10,6 +10,26 @@
 
 **Suite.** Limiter PLS-DROITS-01A aux parcours P0 prioritaires et à leurs preuves existantes, puis préparer la matrice Cloud en lecture seule. Arbitrages encore ouverts sur droits résiduels en fin de mandat, confirmation automatique et exceptions, granularité des droits, confidentialité et conservation, couverture et quotas. Validation documentaire des 60 identifiants ; aucune nouvelle preuve d’exécution ou de RLS effective.
 
+## SEJOUR-01C-B — Réservations propriétaire — 9 décembre 2026
+
+**🟠 Partiel — P2 Important pour ce lot de consolidation. NO-GO bêta maintenu.** La route `/dashboard/owner/reservations` réutilise la vue de suivi existante. Les deux anciennes URL conservent leurs paramètres. Les liens du planning ouvrent directement le registre. Le cockpit conserve son comportement actuel en attendant l’implémentation de SEJOUR-CTA-01.
+
+✅ Le GET de liste sélectionne des colonnes explicites et filtre les métadonnées retournées. Les coordonnées voyageurs, les notes et la projection détaillée sont retirées de la liste standard. La vue planning demande explicitement son brief de coordination et les consignes utiles, avec le même contrôle propriétaire. Le suivi et la duplication chargent le détail à la demande via la route réservée aux participants et aux rôles administratifs autorisés. Le périmètre propriétaire est contrôlé à partir de la session.
+
+**Preuves et suite.** 41 tests ciblés réussis, dont la projection de liste, l’isolation sur doubles, les contrats de réservation et le cycle de vie des collaborations. Deux assertions historiques ont été alignées sur les contrôles existants de collaboration et de rattachement des interventions prestataires. Cinq diagnostics ESLint préexistants subsistent, quatre dans la vue et un dans le planning. La recette Cloud reste à mener en lecture seule sur deux propriétaires fictifs, un rôle hors périmètre et une réservation connue, en distinguant les gardes de l’API du contrôle RLS via PostgREST. Aucune migration ni écriture Cloud. SEJOUR-DEDUP-04 reste hors de ce lot.
+
+✅ Cinq scénarios Playwright réussis sur fixtures, quatre pour Réservations et un pour Planning. Contrôles de rendu à 390, 768, 1 366 et 1 600 px et captures relues sur mobile et desktop.
+
+## SEJOUR-01C-C et PLS-DROITS-01A — Qualification ciblée — 9 décembre 2026
+
+**🟠 Partiel — NO-GO bêta maintenu.** PLS-DROITS-01A a cartographié les trois parcours P0 retenus. Les GET applicatifs ont été vérifiés avec le code local relié à Supabase staging. Les lectures PostgREST et Storage ont été vérifiées séparément sur staging.
+
+- **SEJOUR-01C-C · Réservations.** L’API a renvoyé 401 sans session sur liste et détail, 403 pour l’artisan sur la liste, et 200 sur liste et planning pour les deux propriétaires fictifs. Les lectures propres, croisées et anonymes PostgREST étaient vides. Une lecture privilégiée ciblée a confirmé l’absence de réservation pour ces deux comptes. L’isolation de lignes réelles de recette et la confidentialité d’une réponse peuplée restent à qualifier.
+- **Document privé artisan et Storage.** Le téléchargement a renvoyé 401 sans session et 403 pour un propriétaire. Les lectures de métadonnées étaient vides et une lecture privilégiée ciblée a confirmé l’absence de document pour l’artisan testé. Le catalogue Storage de staging a confirmé l’absence du bucket `mission-evidence`. Vérifier la configuration attendue, puis qualifier accès autorisé, refus croisé et absence d’accès public sur un objet fictif.
+- **Administration · SEC-MFA-01C.** La lecture des opérations a renvoyé 401 sans session et 403 avec une session propriétaire. Le serveur local relié à staging fonctionnait avec la politique MFA désactivée. Les preuves existantes sous contrôle MFA restent celles des tests consignés. La qualification Cloud avec MFA obligatoire reste ouverte dans SEC-MFA-01C.
+
+**SEJOUR-CTA-01 — Arbitrage validé.** Le cockpit propriétaire proposera deux boutons distincts, « Ajouter une réservation » et « Créer une mission ». L’implémentation reste à faire.
+
 ## Recette manuelle Cloud sur le poste professionnel — 7 décembre 2026
 
 **6/6 réussis, résultat rapporté par la responsable du projet.** PlanetLS a démarré avec `npm run dev:cloud` sous Next.js 16.4.6. Contrôles validés : affichage du sélecteur rapide, connexion aux espaces Propriétaires, Conciergeries, Artisans et Administration, puis affichage des données Supabase. Contexte de reprise vérifié dans le dépôt : branche `feature/planetls-p2-qualite-ux`, HEAD `add8f727`, divergence 0/0 par rapport à la référence distante locale, version Next.js 16.4.6 installée et les deux fichiers ENV dédiés ignorés par Git.
@@ -8571,6 +8591,8 @@ Une ligne ne passe à `✅` que si :
 | AAAA-MM-JJ | Produit / Technique / UX / Go-to-market | Formulation courte   | Données ou arbitrage | Options écartées et raison concise | Code, données, roadmap, utilisateurs | Nom/rôle    |
 
 ### Journal consolidé
+
+Décision SEJOUR-CTA-01 du 9 décembre 2026 — Prévoir deux actions distinctes dans le cockpit propriétaire, « Ajouter une réservation » et « Créer une mission ». La recette SEJOUR-01C-C a cartographié les trois parcours P0 et laisse ouvertes les vérifications sur fixtures Cloud, Storage et MFA obligatoire.
 
 Décision PLS-DROITS-01 du 9 décembre 2026 — Consolider les 60 règles validées de refus par défaut, de droits bornés au périmètre et de réévaluation à chaque action. Réutiliser les mécanismes et lots existants, conserver les portes S0 et SEC-MFA-01C et qualifier les autorisations avant activation.
 
