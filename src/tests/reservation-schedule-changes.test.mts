@@ -8,7 +8,7 @@ import {
 import type { ReservationRow } from "../app/api/_shared/reservations.ts";
 
 const route = readFileSync(new URL("../app/api/reservations/[id]/route.ts", import.meta.url), "utf8");
-const ownerPage = readFileSync(new URL("../app/dashboard/owner/missions/voyageurs/page.tsx", import.meta.url), "utf8");
+const ownerPage = readFileSync(new URL("../app/dashboard/owner/_shared/OwnerReservationsView.tsx", import.meta.url), "utf8");
 
 const reservation: ReservationRow = {
   id: "reservation-1",

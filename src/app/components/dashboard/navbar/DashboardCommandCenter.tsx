@@ -147,7 +147,7 @@ function getQuickActions(role: string): CommandItem[] {
   if (role === "owner") {
     return [
       action("qa-owner-request", "Demander un service", "/dashboard/owner/demandes", "Lancer une demande à une conciergerie."),
-      action("qa-owner-stay", "Ajouter un séjour", "/dashboard/owner/missions/voyageurs", "Transformer une réservation en missions."),
+      action("qa-owner-stay", "Ajouter un séjour", "/dashboard/owner/reservations", "Gérer vos réservations et séjours."),
       action("qa-owner-invoice", "Vérifier les factures", "/dashboard/owner/factures", "Voir les paiements à traiter."),
       action("qa-owner-message", "Répondre aux messages", "/dashboard/owner/messages", "Ouvrir les conversations actives."),
     ];

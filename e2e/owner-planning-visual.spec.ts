@@ -41,7 +41,7 @@ test("planning : hiérarchie, trois vues et quatre formats", async ({ page, cont
   await expect(page.getByRole("main")).toHaveCount(1);
   await expect(page.locator(".headerBandeau")).toHaveCount(0);
   await expect(page.getByRole("region", { name: "Indicateurs du planning" }).locator("article")).toHaveCount(4);
-  await expect(page.getByRole("link", { name: "Créer une mission", exact: true })).toHaveAttribute("href", "/dashboard/owner/missions/new");
+  await expect(page.locator("main header").first().getByRole("link", { name: "Voir mes réservations", exact: true })).toHaveAttribute("href", "/dashboard/owner/reservations");
   await expect(page.getByRole("link", { name: "Signaler une urgence" })).toHaveAttribute("href", "/dashboard/owner/mission-urgente");
   const view = page.getByRole("group", { name: "Choisir la vue du planning" });
   for (const width of [1600,1366,768,390]) {

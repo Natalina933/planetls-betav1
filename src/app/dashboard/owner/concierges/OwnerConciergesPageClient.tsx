@@ -268,7 +268,7 @@ function buildOwnerRequestActionHref(request: OwnerServiceRequestRow) {
     return `/dashboard/owner/missions/${encodeURIComponent(request.mission_id)}`;
   }
   if (status === "accepted") {
-    return `/dashboard/owner/missions/voyageurs?request=${encodeURIComponent(request.id)}`;
+    return `/dashboard/owner/reservations?request=${encodeURIComponent(request.id)}`;
   }
   if (getQuoteCount(request) > 0) {
     return `/dashboard/owner/devis?request=${encodeURIComponent(request.id)}`;

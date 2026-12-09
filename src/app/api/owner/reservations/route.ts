@@ -4,7 +4,6 @@ import {
   cleanString,
   isRecord,
   profileDisplayName,
-  reservationToTravelerStay,
   type ProfileMini,
   type PropertyMini,
   type ReservationRow,
@@ -17,6 +16,36 @@ import { requireApiRole } from "@/server/auth/roleGuards";
 import { collaborationLifecycle } from "@/app/api/_shared/collaborationLifecycle";
 
 const dbAny = asLooseSupabaseClient(db);
+
+const ownerListColumns = [
+  "id", "owner_profile_id", "concierge_profile_id", "property_id", "external_reference", "channel",
+  "traveler_first_name", "traveler_last_name", "guest_count", "adults_count", "children_count",
+  "check_in_at", "check_out_at", "status", "metadata",
+].join(",");
+const ownerPlanningColumns = `${ownerListColumns},access_instructions,owner_notes,concierge_notes`;
+
+const ownerListMetadataKeys = [
+  "housing_id", "property_housing_id", "property_label", "housing_label", "housing_name", "property_name",
+  "property_city", "city", "property_code", "service_type", "category", "mission_type",
+  "guest_adults", "guest_children", "guest_baby", "booking_platform", "channel", "check_in", "check_out",
+  "concierge_viewed_at", "viewed_at", "last_seen_by_concierge_at", "planning_registered_at",
+  "concierge_planned_at", "planned_at", "added_to_concierge_planning", "concierge_planning_status",
+  "issue_flag", "priority", "concierge_unavailable", "concierge_unavailable_reason",
+] as const;
+
+function projectOwnerListMetadata(value: ReservationRow["metadata"]) {
+  const metadata: Record<string, unknown> = {};
+  for (const key of ownerListMetadataKeys) {
+    const field = value?.[key];
+    if (typeof field === "string" || typeof field === "number" || typeof field === "boolean") {
+      metadata[key] = field;
+    }
+  }
+  if (Array.isArray(value?.requested_actions)) {
+    metadata.requested_actions = value.requested_actions.filter((action) => typeof action === "string");
+  }
+  return metadata;
+}
 
 function toIsoString(value: unknown) {
   if (typeof value !== "string" || !value.trim()) return null;
@@ -46,10 +75,11 @@ export async function GET(req: NextRequest) {
     const url = new URL(req.url);
     const status = cleanString(url.searchParams.get("status"));
     const conciergeProfileId = cleanString(url.searchParams.get("concierge_profile_id"));
+    const planningView = url.searchParams.get("view") === "planning";
 
     let query = dbAny
       .from("reservations")
-      .select("*")
+      .select(planningView ? ownerPlanningColumns : ownerListColumns)
       .order("check_in_at", { ascending: false })
       .limit(160);
 
@@ -77,7 +107,7 @@ export async function GET(req: NextRequest) {
 
     const [{ data: profiles }, { data: properties }, { data: housings }] = await Promise.all([
       profileIds.length
-        ? dbAny.from("profiles").select("id,first_name,last_name,company_name,username,email").in("id", profileIds)
+        ? dbAny.from("profiles").select("id,first_name,last_name,company_name,username").in("id", profileIds)
         : Promise.resolve({ data: [] }),
       propertyIds.length
         ? dbAny.from("properties").select("id,name,city").in("id", propertyIds)
@@ -114,18 +144,13 @@ export async function GET(req: NextRequest) {
 
         return {
           ...reservation,
+          metadata: projectOwnerListMetadata(reservation.metadata),
           owner_name: ownerName,
           concierge_name: conciergeName,
           property_label: propertyLabel,
-          stay: reservationToTravelerStay({
-            reservation,
-            ownerName,
-            propertyLabel,
-            missions: [],
-          }),
         };
       }),
-    });
+    }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     console.error("[GET /api/owner/reservations] ERROR:", error);
     return NextResponse.json({ error: "Erreur serveur" }, { status: 500 });

@@ -1,5 +1,1 @@
-import { redirect } from "next/navigation";
-
-export default function OwnerNewMissionRedirectPage() {
-  redirect("/dashboard/owner/missions/voyageurs");
-}
+export { redirectToOwnerReservations as default } from "../../_shared/redirectToOwnerReservations";

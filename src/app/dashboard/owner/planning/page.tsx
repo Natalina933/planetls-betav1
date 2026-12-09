@@ -191,7 +191,7 @@ export default function OwnerPlanningRoutePage() {
       setLoading(true);
       setError(null);
 
-      const response = await fetch("/api/owner/reservations", { cache: "no-store" });
+      const response = await fetch("/api/owner/reservations?view=planning", { cache: "no-store" });
       const payload = await response.json();
 
       if (!response.ok) {

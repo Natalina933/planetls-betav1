@@ -115,6 +115,7 @@ export default function DashboardLayout({
     pathname === "/dashboard/owner/logements" || pathname === "/dashboard/owner/logements/create";
   const isCompactOwnerPage =
     pathname === "/dashboard/owner/missions/voyageurs" ||
+    pathname === "/dashboard/owner/reservations" ||
     pathname === "/dashboard/owner/planning" ||
     pathname === "/dashboard/owner/finances/overview" ||
     pathname === "/dashboard/owner/factures" ||

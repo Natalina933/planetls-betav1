@@ -68,7 +68,8 @@ export const sidebarConfig: Record<UserType, SidebarItem[]> = {
       path: "/dashboard/owner/missions/overview",
       icon: FiBookOpen,
       children: [
-        { label: "Séjours", path: "/dashboard/owner/missions/voyageurs", icon: FiUsers },
+        { label: "Mes réservations", path: "/dashboard/owner/reservations", icon: FiUsers },
+        { label: "Mes missions", path: "/dashboard/owner/missions/overview", icon: FiBookOpen },
         { label: "Arrivées & départs", path: "/dashboard/owner/planning?type=movements", icon: FiCalendar },
         { label: "Maintenance", path: "/dashboard/owner/planning?type=maintenance", icon: FiTool },
         { label: "Alertes & urgences", path: "/dashboard/owner/alertes", icon: FiBell },

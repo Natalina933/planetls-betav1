@@ -60,7 +60,7 @@ export function MessagesContext({ detail, row, loading }: {
       </section>
       <section><h3>Retrouver le contexte</h3>
         <p>Consultez les informations utiles avant de répondre.</p>
-        <ButtonLink href="/dashboard/owner/missions/voyageurs" variant="ghost" size="sm">Séjours voyageurs</ButtonLink>
+        <ButtonLink href="/dashboard/owner/reservations" variant="ghost" size="sm">Mes réservations</ButtonLink>
         <ButtonLink href="/dashboard/owner/logements" variant="ghost" size="sm">Mes logements</ButtonLink>
         <ButtonLink href="/dashboard/owner/documents" variant="ghost" size="sm">Mes documents</ButtonLink>
       </section>

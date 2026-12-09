@@ -154,7 +154,7 @@ export default function OwnerMissionsPage() {
           },
         ]}
         actions={[
-          { label: "Transmettre un séjour", href: "/dashboard/owner/missions/voyageurs" },
+          { label: "Transmettre un séjour", href: "/dashboard/owner/reservations" },
           { label: "Faire une demande", href: "/dashboard/owner/demandes" },
           { label: "Mission urgente", href: "/dashboard/owner/mission-urgente" },
           { label: "Voir le planning", href: "/dashboard/owner/planning" },

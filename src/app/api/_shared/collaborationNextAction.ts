@@ -129,7 +129,7 @@ export async function getCollaborationNextAction(input: {
       collaborationStatus: status,
       signatureState,
       nextAction: "Collaboration active : transmettez maintenant votre premier séjour à votre concierge.",
-      nextHref: `/dashboard/owner/missions/voyageurs?quote=${encodeURIComponent(input.quoteId)}${requestParam}`,
+      nextHref: `/dashboard/owner/reservations?quote=${encodeURIComponent(input.quoteId)}${requestParam}`,
       visibleIn: ["missions", "planning", "partenaires"],
     };
   }

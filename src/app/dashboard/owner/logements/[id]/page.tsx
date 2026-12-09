@@ -282,7 +282,7 @@ const ficheNavigation: Array<
   | { id?: never; label: string; icon: React.ComponentType; href: string }
 > = [
     { id: "infos", label: "Informations", icon: FiHome },
-    { label: "Réservations", icon: FiCalendar, href: "/dashboard/owner/missions/voyageurs" },
+    { label: "Réservations", icon: FiCalendar, href: "/dashboard/owner/reservations" },
     { id: "demandes", label: "Missions & interventions", icon: FiSend },
     { id: "documents", label: "Documents", icon: FiFileText },
     { id: "stocks", label: "Équipements", icon: FiBox },

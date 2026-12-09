@@ -171,8 +171,8 @@ export default function OwnerPlanningList({ items, viewMode, selectedMonth }: Ow
 
       {items.length === 0 ? (
         <div className={styles.emptyState}>
-          <DashboardEmptyState icon={<CalendarCheck size={28} aria-hidden="true" />} title="Aucune mission à afficher" copy="Aucune mission ne correspond aux filtres. Réinitialisez-les ou créez une mission pour organiser votre planning." />
-          <ButtonLink href="/dashboard/owner/missions/new">Créer une mission</ButtonLink>
+          <DashboardEmptyState icon={<CalendarCheck size={28} aria-hidden="true" />} title="Aucune mission à afficher" copy="Aucune mission ne correspond aux filtres. Vous pouvez les réinitialiser ou consulter vos réservations." />
+          <ButtonLink href="/dashboard/owner/reservations">Voir mes réservations</ButtonLink>
         </div>
       ) : null}
 

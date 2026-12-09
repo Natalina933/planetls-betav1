@@ -1395,7 +1395,7 @@ function RequestCard({
             </ButtonLink>
           ) : relationStatus === "accepted" ? (
             <ButtonLink
-              href={`/dashboard/owner/missions/voyageurs?request=${encodeURIComponent(request.id)}`}
+              href={`/dashboard/owner/reservations?request=${encodeURIComponent(request.id)}`}
               variant="secondary"
               size="sm"
             >

@@ -1,6 +1,6 @@
 "use client";
 
-import { Download, Plus } from "lucide-react";
+import { CalendarDays, Download } from "lucide-react";
 import { Suspense, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Alert, AsyncState, Button, ButtonLink, Input, Select, TableFilters } from "@/components/ui";
@@ -115,7 +115,7 @@ function OwnerPlanningPageContent({
           <h1>Chaque intervention, au bon moment</h1>
           <p className={styles.description}>Retrouvez les arrivées, les missions et les préparatifs de vos logements dans un agenda partagé avec votre conciergerie.</p>
           <div className={styles.actions}>
-            <ButtonLink href="/dashboard/owner/missions/new"><Plus size={16} aria-hidden="true" /> Créer une mission</ButtonLink>
+            <ButtonLink href="/dashboard/owner/reservations"><CalendarDays size={16} aria-hidden="true" /> Voir mes réservations</ButtonLink>
             <ButtonLink href="/dashboard/owner/messages" variant="secondary">Contacter ma conciergerie</ButtonLink>
           </div>
         </div>
