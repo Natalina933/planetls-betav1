@@ -1,5 +1,15 @@
 # Master Plan PlanetLS
 
+## PLS-DROITS-01 — Autorisations PlanetLS — 9 décembre 2026
+
+**✅ Terminé pour la conception documentaire. Implémentation partielle selon les chantiers, qualification à poursuivre. NO-GO bêta maintenu.** Les 60 arbitrages validés par Nathalie, leur matrice par espace/ressource/action et les correspondances A–R figurent dans [la référence PLS-DROITS-01](conception-pls-droits-01.md). Les repères réutilisent les chantiers existants et les [arbitrages du 8 décembre](master-consolidation-0812.md). La [matrice commerciale PLS-BILL-001](matrice-offres-droits-pls-bill-001.md) reste la référence des offres. ARB-04 maintient le règlement direct.
+
+**P0 avant bêta.** Cartographier les gardes et l’isolation serveur et RLS avec S0/G02, réutiliser SEC-MFA-01C pour MFA, sessions et révocation, qualifier la confidentialité voyageurs/documents, le journal essentiel, la restauration et la réponse minimale aux incidents. S0 et SEC-MFA-01C restent 🟠 Partiel — P0 Critique. La recette Cloud de SEJOUR-01C-B reste ouverte.
+
+**P1 avant ouverture des modules concernés.** Logements et collaborations, SEJOUR et missions/planning, finances et règlements directs, documents/partages/exports et droits commerciaux. Welcome, IA et automatisations nécessitent leur qualification propre avant activation. Centre des permissions, équipes, copropriété, délégations, Gestion avancée et assistance relèvent des suites P2 proposées. Multi-agences et supervision avancée relèvent des suites P3 proposées. Les statuts et priorités des chantiers existants sont conservés.
+
+**Suite.** Limiter PLS-DROITS-01A aux parcours P0 prioritaires et à leurs preuves existantes, puis préparer la matrice Cloud en lecture seule. Arbitrages encore ouverts sur droits résiduels en fin de mandat, confirmation automatique et exceptions, granularité des droits, confidentialité et conservation, couverture et quotas. Validation documentaire des 60 identifiants ; aucune nouvelle preuve d’exécution ou de RLS effective.
+
 ## Recette manuelle Cloud sur le poste professionnel — 7 décembre 2026
 
 **6/6 réussis, résultat rapporté par la responsable du projet.** PlanetLS a démarré avec `npm run dev:cloud` sous Next.js 16.4.6. Contrôles validés : affichage du sélecteur rapide, connexion aux espaces Propriétaires, Conciergeries, Artisans et Administration, puis affichage des données Supabase. Contexte de reprise vérifié dans le dépôt : branche `feature/planetls-p2-qualite-ux`, HEAD `add8f727`, divergence 0/0 par rapport à la référence distante locale, version Next.js 16.4.6 installée et les deux fichiers ENV dédiés ignorés par Git.
@@ -8561,6 +8571,8 @@ Une ligne ne passe à `✅` que si :
 | AAAA-MM-JJ | Produit / Technique / UX / Go-to-market | Formulation courte   | Données ou arbitrage | Options écartées et raison concise | Code, données, roadmap, utilisateurs | Nom/rôle    |
 
 ### Journal consolidé
+
+Décision PLS-DROITS-01 du 9 décembre 2026 — Consolider les 60 règles validées de refus par défaut, de droits bornés au périmètre et de réévaluation à chaque action. Réutiliser les mécanismes et lots existants, conserver les portes S0 et SEC-MFA-01C et qualifier les autorisations avant activation.
 
 Décision OWNER-01A du 7 décembre 2026 — Nat valide la carte « Ajouter un logement » en fin de grille du registre principal et le retrait du bouton vert du bandeau de Mes logements. Les accès depuis la sidebar et l’accueil du parc vide sont conservés.
 
