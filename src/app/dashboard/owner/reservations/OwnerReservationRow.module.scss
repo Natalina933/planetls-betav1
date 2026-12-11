@@ -1,0 +1,153 @@
+.row {
+  display: grid;
+  grid-template-columns: 1fr auto auto auto;
+  gap: 1rem;
+  align-items: center;
+  padding: 1rem;
+  border: 1px solid rgba(120, 86, 64, 0.1);
+  border-radius: 10px;
+  background: white;
+  transition: box-shadow 0.2s ease;
+
+  &:hover {
+    box-shadow: 0 4px 12px rgba(82, 54, 39, 0.08);
+  }
+}
+
+.main {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.main h3 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  color: #201912;
+}
+
+.main p {
+  margin: 0;
+  font-size: 0.875rem;
+  color: #62584c;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.meta {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  text-align: right;
+  min-width: 150px;
+}
+
+.meta span {
+  font-size: 0.875rem;
+  color: #62584c;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.4rem;
+}
+
+.statusBadge {
+  display: inline-block;
+  padding: 0.25rem 0.75rem;
+  border-radius: 20px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  width: fit-content;
+
+  &.confirmed {
+    background: rgba(76, 175, 80, 0.15);
+    color: #2e7d32;
+  }
+
+  &.pending {
+    background: rgba(255, 152, 0, 0.15);
+    color: #e65100;
+  }
+
+  &.completed {
+    background: rgba(76, 175, 80, 0.15);
+    color: #2e7d32;
+  }
+
+  &.cancelled {
+    background: rgba(244, 67, 54, 0.15);
+    color: #c62828;
+  }
+}
+
+.concierge {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  text-align: right;
+  min-width: 140px;
+}
+
+.concierge span {
+  font-size: 0.875rem;
+  color: #62584c;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.4rem;
+}
+
+@media (max-width: 1024px) {
+  .row {
+    grid-template-columns: 1fr auto;
+    gap: 0.75rem;
+  }
+
+  .meta,
+  .concierge {
+    grid-column: 1 / -1;
+    text-align: left;
+    min-width: auto;
+    justify-content: flex-start;
+  }
+
+  .meta span,
+  .concierge span {
+    justify-content: flex-start;
+  }
+}
+
+@media (max-width: 640px) {
+  .row {
+    grid-template-columns: 1fr;
+    gap: 0.5rem;
+    padding: 0.75rem;
+  }
+
+  .main h3 {
+    font-size: 0.95rem;
+  }
+
+  .main p {
+    font-size: 0.8rem;
+  }
+
+  .meta,
+  .concierge {
+    text-align: left;
+  }
+
+  .meta span,
+  .concierge span {
+    justify-content: flex-start;
+    font-size: 0.8rem;
+  }
+
+  .statusBadge {
+    font-size: 0.7rem;
+    padding: 0.2rem 0.5rem;
+  }
+}

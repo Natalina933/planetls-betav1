@@ -1,0 +1,45 @@
+.filters {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 0.75rem;
+  padding: 1rem;
+  background: rgba(255, 255, 255, 0.5);
+  border-radius: 12px;
+  border: 1px solid rgba(120, 86, 64, 0.08);
+}
+
+.filters label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: #201912;
+}
+
+.filters select {
+  padding: 0.5rem;
+  border: 1px solid rgba(120, 86, 64, 0.2);
+  border-radius: 6px;
+  background: white;
+  font-size: 0.875rem;
+  color: #201912;
+  cursor: pointer;
+
+  &:hover {
+    border-color: rgba(120, 86, 64, 0.3);
+  }
+
+  &:focus {
+    outline: none;
+    border-color: rgba(120, 86, 64, 0.5);
+    box-shadow: 0 0 0 2px rgba(120, 86, 64, 0.1);
+  }
+}
+
+@media (max-width: 640px) {
+  .filters {
+    grid-template-columns: 1fr;
+    gap: 0.5rem;
+  }
+}

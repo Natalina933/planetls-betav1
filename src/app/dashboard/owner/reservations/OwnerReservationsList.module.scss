@@ -1,0 +1,90 @@
+.listSection {
+  display: grid;
+  gap: 1rem;
+}
+
+.header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 1rem;
+}
+
+.header > div {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.header p {
+  margin: 0;
+  font-size: 0.875rem;
+  color: #62584c;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.header h2 {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 600;
+  color: #201912;
+}
+
+.header span {
+  font-size: 0.875rem;
+  color: #62584c;
+  white-space: nowrap;
+}
+
+.list {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.emptyState {
+  display: grid;
+  place-items: center;
+  gap: 0.5rem;
+  padding: 3rem 2rem;
+  border: 2px dashed rgba(120, 86, 64, 0.2);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.5);
+  text-align: center;
+}
+
+.emptyState h3 {
+  margin: 0;
+  font-size: 1.1rem;
+  font-weight: 600;
+  color: #201912;
+}
+
+.emptyState p {
+  margin: 0;
+  font-size: 0.875rem;
+  color: #62584c;
+  max-width: 400px;
+}
+
+@media (max-width: 640px) {
+  .header {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .header h2 {
+    font-size: 1.25rem;
+  }
+
+  .emptyState {
+    padding: 2rem 1rem;
+  }
+
+  .emptyState h3 {
+    font-size: 1rem;
+  }
+
+  .emptyState p {
+    font-size: 0.8rem;
+  }
+}

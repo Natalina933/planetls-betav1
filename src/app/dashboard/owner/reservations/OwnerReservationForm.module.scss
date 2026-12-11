@@ -1,0 +1,138 @@
+/* SEJOUR-01C-A: Styles for Reservation Form */
+
+.formSection {
+  margin-top: 1.5rem;
+}
+
+.formHeader {
+  margin-bottom: 1rem;
+}
+
+.formHeader h2 {
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: #201912;
+  margin: 0 0 0.25rem 0;
+}
+
+.formSubtitle {
+  font-size: 0.875rem;
+  color: #62584c;
+  margin: 0;
+}
+
+.formCard {
+  border: 1px solid rgba(120, 86, 64, 0.1);
+  border-radius: 10px;
+  background: white;
+  overflow: hidden;
+}
+
+.formCardHeader {
+  padding: 1rem;
+  border-bottom: 1px solid rgba(120, 86, 64, 0.08);
+  background: rgba(255, 255, 255, 0.5);
+}
+
+.formCardHeader h3 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  color: #201912;
+}
+
+.formCardBody {
+  padding: 1rem;
+}
+
+.form {
+  display: contents;
+}
+
+.formGrid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 1rem;
+}
+
+.formGroup {
+  display: contents;
+}
+
+.formGroup.fullWidth {
+  grid-column: 1 / -1;
+}
+
+.formGroup label {
+  display: block;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: #201912;
+  margin-bottom: 0.25rem;
+}
+
+.hint {
+  font-size: 0.75rem;
+  color: #62584c;
+  margin-top: 0.25rem;
+}
+
+.formActions {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 1rem;
+  flex-wrap: wrap;
+}
+
+.submitButton {
+  background: #2e7d32;
+  border-color: #2e7d32;
+  color: white;
+}
+
+.submitButton:hover:not(:disabled) {
+  background: #1b5e20;
+  border-color: #1b5e20;
+}
+
+.addAnotherButton {
+  flex: 1;
+}
+
+.infoMessage {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 1rem;
+  padding: 0.75rem;
+  background: rgba(255, 152, 0, 0.1);
+  border: 1px solid rgba(255, 152, 0, 0.2);
+  border-radius: 6px;
+  color: #e65100;
+  font-size: 0.875rem;
+}
+
+.formCardFooter {
+  padding: 0.75rem 1rem;
+  border-top: 1px solid rgba(120, 86, 64, 0.08);
+  background: rgba(255, 255, 255, 0.3);
+}
+
+.formCardFooter small {
+  color: #62584c;
+}
+
+@media (max-width: 640px) {
+  .formGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .formActions {
+    flex-direction: column;
+  }
+
+  .submitButton,
+  .addAnotherButton {
+    width: 100%;
+  }
+}
