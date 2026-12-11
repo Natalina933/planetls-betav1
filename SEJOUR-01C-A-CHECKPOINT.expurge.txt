@@ -1,0 +1,51 @@
+=== SEJOUR-01C-A : Création page Réservations Propriétaire ===
+
+FICHIERS CRÉÉS (12 fichiers) :
+
+1. page.tsx - Page principale route
+2. types.ts - Types TypeScript
+3. OwnerReservationsPage.tsx - Composant client principal
+4. OwnerReservationsPage.module.scss - Styles de la page
+5. OwnerReservationsList.tsx - Composant liste
+6. OwnerReservationsList.module.scss - Styles de la liste
+7. OwnerReservationRow.tsx - Composant ligne/carte
+8. OwnerReservationRow.module.scss - Styles de la ligne
+9. OwnerReservationsFilters.tsx - Composant filtres
+10. OwnerReservationsFilters.module.scss - Styles des filtres
+[EXPURG?]
+[EXPURG?]
+
+FONCTIONNALITÉS IMPLÉMENTÉES :
+
+✓ Affichage des réservations via GET /api/owner/reservations
+✓ Liste avec logement, dates d'arrivée/départ, nombre de voyageurs
+✓ Statuts : confirmed, pending, completed, cancelled
+✓ Filtres par statut et logement
+✓ Tri par date (plus récent en premier)
+✓ Affichage du nom de la conciergerie
+✓ Affichage de la référence externe
+✓ États de chargement, erreur et liste vide
+✓ Adaptation mobile (responsive)
+✓ Accessibilité clavier et aria-labels
+✓ Styles SCSS modules cohérents avec le design existant
+✓ Formulaire de saisie rapide propriétaire (non raccordé à POST)
+
+VÉRIFICATIONS EFFECTUÉES :
+
+✓ Lint ESLint : OK (0 erreurs)
+✓ React hooks : useEffect au lieu de useMemo pour le fetch
+✓ Types TypeScript : corrects
+✓ Imports : tous présents (lucide-react, components/hooks)
+✓ Réutilisation : composants UI existants (AsyncState)
+✓ Pas de modification de fichiers existants
+✓ Pas de modification de l'API
+✓ Pas de modification du Master Plan
+✓ Pas de modification de la navigation
+✓ Pas de POST/PATCH/WRITE
+✓ UTF-8 sans BOM
+
+RESTRICTION DES RÔLES (OWNER_RESERVATION_ROLES) :
+L'API utilise requireApiRole() qui restreint l'accès aux rôles autorisés.
+Données sensibles masquées dans la liste (pas d'email, pas de téléphone).
+
+ROUTE ACCESSIBLE : /dashboard/owner/reservations

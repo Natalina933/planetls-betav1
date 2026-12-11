@@ -1,0 +1,99 @@
+{
+  "mission": "STAGING-TEST-ACCOUNTS-02 — Validation et préparation propriétaire B",
+  "status": "PASS SUR FIXTURES",
+  "environment": {
+    "branch": "feature/planetls-p2-qualite-ux",
+    "commit": "25ec80e210da299b8a1256bf08e8aca9c79b81d5",
+    "platform": "Windows PowerShell",
+    "cwd": "[EXPURG?]"
+  },
+  "files_modified": [
+    {
+      "path": "scripts/setup-staging-test-accounts.mjs",
+      "lines_added": 158,
+      "summary": "[EXPURG?]"
+    },
+    {
+      "path": "src/tests/staging-test-accounts.test.mjs",
+      "lines_added": 82,
+      "summary": "9 tests (3 individual, 3 legacy, 3 security) — tous PASS"
+    }
+  ],
+  "tests_results": {
+    "total": 9,
+    "passed": 9,
+    "failed": 0,
+    "coverage": "Mode individuel, mode historique, sécurité environnement"
+  },
+  "commands_phase_1_simulation": {
+    "description": "Vérifier la simulation sans écriture (SAFE)",
+    "command": "node scripts/setup-staging-test-accounts.mjs --account owner-b",
+    "expected_output": "owner-b : création Auth suspendue, profil puis activation prévus",
+    "risk_level": "NONE"
+  },
+  "commands_phase_2_provisioning": {
+    "description": "Provisionner le propriétaire B sur staging (ÉCRITURE)",
+    "command": "[EXPURG?]",
+    "expected_output": "[EXPURG?]",
+    "risk_level": "WRITE",
+    "requires_validation": true
+  },
+  "commands_phase_3_verification": {
+    "description": "Vérifier l'authentification B",
+    "steps": [
+      {
+        "step": "[EXPURG?]",
+        "command": "[EXPURG?]"
+      },
+      {
+        "step": "2. Vérifier Supabase Auth",
+        "details": "[EXPURG?]"
+      },
+      {
+        "step": "3. Vérifier le profil",
+        "details": "[EXPURG?]"
+      }
+    ]
+  },
+  "commands_phase_4_independence": {
+    "description": "Vérifier l'indépendance B/A",
+    "checks": [
+      "user_id distinct entre A et B",
+      "profile_id distinct entre A et B",
+      "RLS isolation (B ne voit que ses données)",
+      "Pas de partage de logements/prestataires"
+    ]
+  },
+  "commands_phase_5_resume": {
+    "description": "Reprendre HOUSING-QUALIFICATION-01B",
+    "steps": [
+      "1. Owner-b se connecte",
+      "2. Crée un logement",
+      "3. Invite un prestataire",
+      "4. Vérifier RLS sur le logement",
+      "5. Vérifier prestataire isolation"
+    ]
+  },
+  "security_checklist": {
+    "no_production_access": true,
+    "staging_only": true,
+    "simulation_mode_default": true,
+    "idempotent": true,
+    "partial_failure_recovery": true
+  },
+  "constraints_respected": {
+    "no_master_plan_modification": true,
+    "no_navigation_modification": true,
+    "no_api_modification": true,
+    "no_supabase_writes": true,
+    "no_cline_interference": true,
+    "no_commit_push": true,
+    "maintained_beta_nogo": true
+  },
+  "artifacts_generated": [
+    "STAGING-TEST-ACCOUNTS-02-FINAL-REPORT.txt",
+    "STAGING-TEST-ACCOUNTS-02-EXECUTIVE-SUMMARY.txt",
+    "STAGING-TEST-ACCOUNTS-02-COMMANDS.json (ce fichier)"
+  ],
+  "next_action": "Exécuter la simulation (phase 1) pour confirmer l'environnement, puis avec validation externe, provisionner B (phase 2)"
+}

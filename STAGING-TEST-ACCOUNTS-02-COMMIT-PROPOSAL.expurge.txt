@@ -1,0 +1,91 @@
+=== PROPOSITION DE COMMIT ===
+
+Type : feat
+Scope : staging-test-accounts
+Subject : Add individual provisioning mode for owner-b
+
+Body :
+
+Implements a targeted provisioning mode for the owner-b fixture account on staging.
+
+New features:
+- provisionIndividualAccount() function for individual account provisioning
+- CLI support: --account owner-b
+[EXPURG?]
+- Simulation mode (default, no writes)
+- Idempotent execution with recovery from partial failures
+- Strict environment validation (staging-only)
+
+Account lifecycle states:
+- absent: Account not yet created
+- auth_ready: Auth user created and suspended
+- profile_ready: Profile created, awaiting activation
+- ready: Account active and fully provisioned
+
+Safety mechanisms:
+- No production access allowed
+- Partial failure recovery: Auth suspended until profile succeeds
+- Idempotent: Can be re-run without creating duplicates
+[EXPURG?]
+- No automatic deletion
+
+Tests:
+- 3 mode-individual tests (simulation, recovery, identity)
+- 3 mode-legacy tests (backward compatibility)
+- 3 environment-security tests
+- All 9 tests PASS
+
+Closes #HOUSING-QUALIFICATION-01B
+
+[EXPURG?]
+
+---
+
+Files changed:
+  scripts/setup-staging-test-accounts.mjs  | 158 ++++++++++++++++++++
+  src/tests/staging-test-accounts.test.mjs |  82 +++++++++++
+  2 files changed, 240 insertions(+)
+
+---
+
+Vérification avant commit :
+  ✓ git diff --check : PASS (no encoding/whitespace errors)
+  ✓ Tests : 9/9 PASS
+  ✓ Simulation CLI : Exécutée avec succès
+  ✓ Pas de modification hors-scope
+  ✓ Travail Cline (reservations/) préservé
+  ✓ Master Plan non modifié
+[EXPURG?]
+
+---
+
+INSTRUCTIONS POUR LE COMMIT :
+
+1. Vérifier une dernière fois :
+   git diff scripts/setup-staging-test-accounts.mjs src/tests/staging-test-accounts.test.mjs
+
+2. Vérifier l'encodage :
+   git diff --check
+
+3. Stager les modifications :
+   git add scripts/setup-staging-test-accounts.mjs src/tests/staging-test-accounts.test.mjs
+
+4. Vérifier le staging :
+   git status
+
+5. Créer le commit avec le message proposé ci-dessus :
+   git commit -m "feat(staging-test-accounts): Add individual provisioning mode for owner-b" -m "Implements a targeted provisioning mode for the owner-b fixture account on staging..."
+
+6. Vérifier le commit :
+   git log -1 --stat
+
+---
+
+NOTES :
+
+Les fichiers de rapport (STAGING-TEST-ACCOUNTS-02-REPORT.txt et STAGING-TEST-ACCOUNTS-02-COMMANDS.json)
+ne doivent pas être committés (ils sont des artefacts de documentation de session).
+
+[EXPURG?]
+
+Le mode peut être utilisé immédiatement pour provisionner owner-b sur staging.

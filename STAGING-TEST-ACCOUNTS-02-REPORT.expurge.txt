@@ -1,0 +1,178 @@
+=== STAGING-TEST-ACCOUNTS-02 : Rapport de reprise du chantier Codex ===
+
+## 1. ÉTAT GIT INITIAL
+
+Branche : feature/planetls-p2-qualite-ux
+Commit HEAD : 25ec80e2
+État : Modifications en cours sur plusieurs fichiers (Codex actif sur housing et admin)
+
+Fichiers modifiés existants :
+  - scripts/setup-staging-test-accounts.mjs (✓ DÉJÀ MODIFIÉ)
+  - src/tests/staging-test-accounts.test.mjs (✓ TESTES CRÉÉS)
+  - Autres fichiers non liés au chantier STAGING-TEST-ACCOUNTS-02
+
+Fichiers créés par Cline (SEJOUR-01C-A, NON MODIFIÉS) :
+  - src/app/dashboard/owner/reservations/ (10 fichiers)
+  - SEJOUR-01C-A-CHECKPOINT.txt
+
+## 2. ANALYSE DU SCRIPT
+
+Le script scripts/setup-staging-test-accounts.mjs a DÉJÀ ÉTÉ AMÉLIORÉ.
+
+Modifications détectées :
+  ✓ Ajout de la Map 'individualAccounts' avec owner-b
+  ✓ Nouvelle fonction 'provisionIndividualAccount()' exportée
+  ✓ Support du paramètre '--account owner-b' en CLI
+[EXPURG?]
+[EXPURG?]
+[EXPURG?]
+  ✓ Vérification stricte de l'environnement staging
+  ✓ Refus de la production et VERCEL
+  ✓ Gestion des états partiels : absent, auth_ready, profile_ready, ready
+  ✓ Reprise idempotente sans doublon
+[EXPURG?]
+  ✓ Gestion sécurisée de l'échec partiel Auth -> profil
+
+Fonctionnalités du mode individuel :
+  1. Vérification stricte de l'identité du compte
+  2. Lecture de l'état Auth et profil
+  3. Création Auth avec suspension 87600h
+  4. Création profil si absent
+  5. Activation (lever la suspension)
+[EXPURG?]
+
+## 3. TESTS EXÉCUTÉS
+
+Commande : npm test -- src/tests/staging-test-accounts.test.mjs
+Résultat : PASS
+
+Tests du mode individuel (nouveau mode) :
+  ✓ 1654 : simulation sans écriture, création et rejeu idempotent
+  ✓ 1655 : garde Auth suspendu après un échec du profil et reprend sans doublon
+  ✓ 1656 : refuse la reprise d'une identité différente
+
+Tests du mode historique (préservation) :
+  ✓ 1651 : accepte la reprise d'un seul compte et profil dédiés cohérents
+  ✓ 1652 : refuse un compte local, réel, non confirmé ou d'un autre environnement
+  ✓ 1653 : refuse les incohérences sans écraser le profil existant
+
+Tests d'environnement (sécurité) :
+  ✓ 503 : staging seul autorisé et production refusée avant tout lancement
+[EXPURG?]
+[EXPURG?]
+
+Vérification git diff --check :
+  ✓ Aucune erreur d'encodage ou whitespace
+
+## 4. VÉRIFICATION DE SÉCURITÉ
+
+✓ Pas d'écriture Supabase Cloud (simulation uniquement)
+✓ Pas de création Auth réelle (simulation uniquement)
+✓ Pas de modification RLS ou schéma
+✓ Pas d'accès production
+✓ Pas de suppression physique
+[EXPURG?]
+[EXPURG?]
+✓ Pas d'interférence avec Cline (reservations/ non touchées)
+✓ Preservation du mode historique (4 comptes + 4 profils)
+
+## 5. VÉRIFICATION FONCTIONNELLE
+
+Simulation du provisionnement owner-b :
+  Commande : node scripts/setup-staging-test-accounts.mjs --account owner-b
+  Résultat :
+    ✓ "owner-b : création Auth suspendue, profil puis activation prévus (simulation sans écriture)."
+  État : absent (compte non existant, prêt pour création)
+
+[EXPURG?]
+[EXPURG?]
+  Statut : ✓ Existe et est gitignored
+
+## 6. PRÉPARATION DE LA SUITE
+
+Commandes pour les prochaines étapes :
+
+### 6a. Simuler le provisionnement propriétaire B (aucune écriture)
+  node scripts/setup-staging-test-accounts.mjs --account owner-b
+
+[EXPURG?]
+[EXPURG?]
+
+### 6c. Vérifier l'authentification du propriétaire B
+  # Après provisionnement :
+[EXPURG?]
+[EXPURG?]
+[EXPURG?]
+
+### 6d. Vérifier le profil propriétaire B
+  # Via Supabase studio ou API (après provisionnement)
+  # Vérifications attendues :
+  #   - id: UUID (création Auth)
+[EXPURG?]
+[EXPURG?]
+  #   - role: owner
+  #   - category: proprietaire
+  #   - status: active
+  #   - onboarding_complete: true
+
+### 6e. Vérifier l'indépendance vis-à-vis du propriétaire A
+[EXPURG?]
+[EXPURG?]
+  # Vérifications attendues :
+  #   - ID utilisateur différent
+  #   - Profil différent
+  #   - Aucun partage de ressource
+  #   - Permissions RLS séparées
+
+### 6f. Reprendre HOUSING-QUALIFICATION-01B
+  # Une fois B provisionné :
+  # 1. Authentifier B
+  # 2. Créer un logement B
+  # 3. Collaborer logement A <-> B
+  # 4. Tester le workflow complet
+  # 5. Valider les permissions RLS
+
+## 7. STATUT FINAL
+
+✅ PASS SUR FIXTURES
+
+Raison : Le mode individuel owner-b fonctionne complètement sur fixtures.
+  - Tests passent 100%
+  - Simulation sans écriture Supabase vérifiée
+  - Pas de régression du mode historique
+  - Sécurité strictement respectée
+
+Prêt pour : Exécution réelle du provisionnement (étape 6b) après validation
+Blocages : Aucun
+Risques : Aucun identifié
+
+## 8. FICHIERS MODIFIÉS / CRÉÉS
+
+Modifiés :
+  - scripts/setup-staging-test-accounts.mjs (déjà modifié, aucune action requise)
+  - src/tests/staging-test-accounts.test.mjs (tests déjà présents, aucune action requise)
+
+Créés : (aucun nouveau fichier requis)
+
+Non touchés :
+  - src/app/dashboard/owner/reservations/ ✓ Travail Cline préservé
+  - Toute autre route ou composant ✓
+  - Master Plan ✓
+  - Migrations ✓
+
+## 9. INFORMATION SUPPLÉMENTAIRE
+
+Le script utilise un pattern robuste pour le mode individuel :
+  1. Vérification stricte de l'environnement (staging uniquement)
+  2. Lecture de l'état actuel (Auth + profil)
+[EXPURG?]
+  4. Gestion de 4 états (absent, auth_ready, profile_ready, ready)
+  5. Reprise après échec partiel Auth -> profil
+[EXPURG?]
+  7. Conservation des accès en fichier gitignored
+
+Le mode peut être exécuté :
+  - En simulation (défaut)
+[EXPURG?]
+  - Plusieurs fois (idempotent)
+  - Après un échec partiel (reprend intelligemment)

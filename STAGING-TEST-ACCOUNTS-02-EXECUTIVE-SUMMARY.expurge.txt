@@ -1,0 +1,63 @@
+═══════════════════════════════════════════════════════════════════════════════
+ STAGING-TEST-ACCOUNTS-02 — SYNTHÈSE EXÉCUTIVE
+═══════════════════════════════════════════════════════════════════════════════
+
+MISSION : Valider et préparer le provisionnement du propriétaire fictif B
+STATUT : ✅ PASS SUR FIXTURES
+
+RÉSULTATS :
+
+  ✅ Script amélioré par Codex validé
+     • Mode individuel --account owner-b fonctionnel
+     • Simulation / Application sécurisée
+     • Idempotent + recovery après crash
+
+  ✅ Tests 100% PASS
+     • 9/9 tests (3 individual, 3 legacy, 3 security)
+     • npm test OK
+     • git diff --check OK
+
+  ✅ Sécurité stricte
+     • Pas d'écriture Cloud (mode simulation)
+     • Staging-only (refus production)
+[EXPURG?]
+[EXPURG?]
+
+  ✅ Zéro régression
+     • Travail Cline (reservations/) préservé
+     • Mode 4-profils historique intact
+     • Aucun fichier hors-scope modifié
+
+FICHIERS MODIFIÉS :
+
+  • scripts/setup-staging-test-accounts.mjs  (+158 lignes)
+  • src/tests/staging-test-accounts.test.mjs (+82 lignes)
+
+PROCHAINES ÉTAPES :
+
+  1. Simulation (safe) :
+     $ node scripts/setup-staging-test-accounts.mjs --account owner-b
+
+  2. Provisionnement réel (avec validation externe) :
+     $ node scripts/setup-staging-test-accounts.mjs --account owner-b \
+[EXPURG?]
+
+  3. Vérifications :
+     • Authentification owner-b via Supabase Auth
+     • Profil owner-b dans la DB
+     • RLS isolation (B ≠ A)
+
+  4. Reprendre HOUSING-QUALIFICATION-01B avec deux propriétaires
+
+ENGAGEMENT :
+
+  ✓ Aucune modification Master Plan
+  ✓ Aucune modification API / navigation
+  ✓ Aucune écriture Supabase Cloud
+  ✓ Aucun commit/push
+  ✓ Aucune interférence Cline
+  ✓ Maintenu NO-GO bêta
+
+═══════════════════════════════════════════════════════════════════════════════
+Branche : feature/planetls-p2-qualite-ux | Commit : 25ec80e2 | Date : 2026-12-08
+═══════════════════════════════════════════════════════════════════════════════
