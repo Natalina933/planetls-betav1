@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { closureIssues, dependencyIssues, taskGovernanceSchema, type TaskGovernance } from "./taskGovernance.ts";
 
 export const MASTER_PLAN_STATUSES = [
   "✅ Terminé",
@@ -114,6 +115,7 @@ export type MasterPlanUpdateEntry = {
 };
 
 export type DevelopmentRegistryItem = {
+  governance?: TaskGovernance;
   id: string;
   trackingId: string;
   domain: string;
@@ -198,6 +200,7 @@ const developmentRegistrySchema = z.object({
   version: z.literal(1),
   items: z.array(z.object({
     id: z.string().min(3),
+    governance: taskGovernanceSchema.optional(),
     domain: z.string().min(2),
     spaceTracking: z.unknown().optional(),
     title: z.string().min(2),
@@ -642,6 +645,11 @@ function validateStructuredRegistry(markdown: string, referenceNow: Date) {
   const today = referenceNow;
   const trackingSequences = new Map<typeof DEVELOPMENT_ITEM_PRIORITIES[number], number>();
   const items: DevelopmentRegistryItem[] = rawRegistry.items.map((item) => {
+    if (item.governance?.state === "closed") {
+      const issues = closureIssues(item.governance);
+      if (item.blocker) issues.push(item.blocker);
+      if (issues.length) diagnostics.errors.push(`Clôture invalide ${item.id} : ${issues.join(" ")}`);
+    }
     const spaceTrackingResult = developmentSpaceTrackingSchema.safeParse(item.spaceTracking);
     if (item.spaceTracking !== undefined && !spaceTrackingResult.success) {
       const paths = spaceTrackingResult.error.issues.slice(0, 4)
@@ -676,6 +684,17 @@ function validateStructuredRegistry(markdown: string, referenceNow: Date) {
       addedAt: item.addedAt ?? item.updatedAt,
     };
   });
+
+  for (const item of items) {
+    for (const relation of item.governance?.relations ?? []) {
+      if (relation.targetId === item.id || !existingIds.has(relation.targetId)) diagnostics.errors.push(`Relation invalide ${item.id} -> ${relation.targetId}.`);
+    }
+    if (item.governance?.state === "closed") {
+      const issues = dependencyIssues(item, items);
+      if (item.status !== "COMPLETED") issues.push("Statut officiel non terminé.");
+      if (issues.length) diagnostics.errors.push(`Clôture invalide ${item.id} : ${issues.join(" ")}`);
+    }
+  }
 
   diagnostics.source = "structured";
   diagnostics.itemCount = items.length;

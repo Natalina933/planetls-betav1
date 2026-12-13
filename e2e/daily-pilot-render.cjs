@@ -22,7 +22,7 @@ function load(file) {
     }
     if (name === "next/link") return { __esModule: true, default: ({ children, ...props }) => React.createElement("a", props, children) };
     if (name === "@/components/ui") return Object.assign({}, ...["Card", "Button", "Badge"].map(component => load(path.join(process.cwd(), `src/components/ui/${component}/${component}.tsx`))));
-    if (name.startsWith(".")) return load(path.resolve(path.dirname(file), name + ".ts"));
+    if (name.startsWith(".")) return load(path.resolve(path.dirname(file), name.endsWith(".ts") ? name : name + ".ts"));
     return require(name);
   };
   new Function("require", "exports", code)(local, exports);

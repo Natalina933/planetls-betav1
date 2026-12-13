@@ -1,4 +1,5 @@
 /** PILOTAGE-QUOTIDIEN-01B: pure domain contract, without storage or agent execution. */
+import { closureIssues, type TaskGovernance } from "./taskGovernance.ts";
 export const PLANNING_TIME_ZONE = "Europe/Paris";
 export const DAILY_PRIORITY_LABELS = { P0: "Critique", P1: "Haute", P2: "Normale", P3: "Faible" } as const;
 export type PlanningPriority = keyof typeof DAILY_PRIORITY_LABELS;
@@ -10,8 +11,10 @@ export type PlanningTask = {
   masterPlanRef?: string; briefRef?: string; priority: PlanningPriority;
   dependencies: string[]; scopes: DeclaredScope[];
 };
-export type AssignmentEvent = { at: string; by: PlanningActor; actor: PlanningActor; scopes: DeclaredScope[] };
+export type AssignmentEvent = { at: string; by: PlanningActor; actor: PlanningActor; scopes: DeclaredScope[]; feature?: string };
 export type DailyEntry = {
+  governance?: TaskGovernance;
+  feature?: string;
   taskId: string; status: PlanningStatus; actor?: PlanningActor; scopes: DeclaredScope[];
   blockedReason?: string; assignments: AssignmentEvent[];
   tests: { command: string; result: "pass" | "fail" | "not_run"; evidence?: string }[];
@@ -77,24 +80,29 @@ const active = (entry: DailyEntry) => entry.status === "in_progress" || entry.st
 export function assignmentConflicts(day: WorkDay, candidate: DailyEntry): string[] {
   candidate.scopes.forEach(normalizeScope);
   if (!candidate.actor || !active(candidate)) return [];
-  return day.entries.filter(entry => entry.taskId !== candidate.taskId && entry.actor && active(entry) && scopesOverlap(entry.scopes, candidate.scopes)).map(entry => entry.taskId);
+  return day.entries.filter(entry => entry.taskId !== candidate.taskId && entry.actor && active(entry) &&
+    ((candidate.feature && candidate.feature === entry.feature) || scopesOverlap(entry.scopes, candidate.scopes))).map(entry => entry.taskId);
 }
-export function assignTask(day: WorkDay, taskId: string, actor: PlanningActor, scopes: DeclaredScope[], by: PlanningActor, at: string): WorkDay {
+export function assignTask(day: WorkDay, taskId: string, actor: PlanningActor, scopes: DeclaredScope[], by: PlanningActor, at: string, feature?: string): WorkDay {
   parisDay(at);
   const entry = day.entries.find(item => item.taskId === taskId);
   if (!entry || ["completed", "cancelled", "deferred"].includes(entry.status)) throw new Error("Affectation impossible.");
   scopes.forEach(normalizeScope);
-  const candidate = { ...entry, actor, scopes: structuredClone(scopes) };
+  const candidate = { ...entry, actor, feature: feature?.trim() || entry.feature, scopes: structuredClone(scopes) };
   // Reserve the scope even when assigning a task that has not started yet.
   if (assignmentConflicts(day, { ...candidate, status: "in_progress" }).length) throw new Error("Affectation incompatible avec un périmètre actif.");
-  candidate.assignments = [...entry.assignments, { at, by, actor, scopes: structuredClone(scopes) }];
+  candidate.assignments = [...entry.assignments, { at, by, actor, scopes: structuredClone(scopes), feature: candidate.feature }];
   return { ...day, summary: null, entries: day.entries.map(item => item.taskId === taskId ? candidate : item) };
 }
 export function transitionTask(day: WorkDay, taskId: string, status: PlanningStatus, reason?: string): WorkDay {
   const entry = day.entries.find(item => item.taskId === taskId);
   if (!entry || !canTransition(entry.status, status)) throw new Error("Transition interdite.");
   if (status === "blocked" && !reason?.trim()) throw new Error("Motif de blocage requis.");
-  const candidate = { ...entry, status, blockedReason: status === "blocked" ? reason : undefined };
+  if (status === "completed") {
+    const issues = closureIssues(entry.governance);
+    if (issues.length) throw new Error(`Clôture refusée : ${issues.join(" ")}`);
+  }
+  const candidate = { ...entry, status, governance: status === "completed" && entry.governance ? { ...entry.governance, state: "closed" as const } : entry.governance, blockedReason: status === "blocked" ? reason : undefined };
   if (active(candidate) && !candidate.actor) throw new Error("Affectation requise avant activation.");
   if (assignmentConflicts(day, candidate).length) throw new Error("Périmètre actif incompatible.");
   return { ...day, summary: null, entries: day.entries.map(item => item.taskId === taskId ? candidate : item) };
@@ -109,7 +117,8 @@ export function prepareCarryOver(source: WorkDay, calendar: WorkCalendar, existi
   const target: WorkDay = structuredClone(existing ?? { date, timeZone: PLANNING_TIME_ZONE, entries: [], carryHistory: [], summary: null });
   for (const entry of source.entries) {
     if (["completed", "cancelled"].includes(entry.status) || target.entries.some(item => item.taskId === entry.taskId)) continue;
-    target.entries.push({ ...structuredClone(entry), status: entry.status === "blocked" ? "blocked" : "todo", carriedFrom: source.date, tests: [], commits: [], notes: [] });
+    const governance = entry.governance ? { ...structuredClone(entry.governance), state: "to_verify" as const, evidence: [], objectiveReached: false, verifiedAt: undefined, reason: "" } : undefined;
+    target.entries.push({ ...structuredClone(entry), governance, status: entry.status === "blocked" ? "blocked" : "todo", carriedFrom: source.date, tests: [], commits: [], notes: [] });
     target.carryHistory.push({ taskId: entry.taskId, from: source.date, to: date, previousStatus: entry.status });
     target.summary = null;
   }

@@ -44,7 +44,8 @@ test("les outils sont des suggestions et couvrent les quatre usages", () => {
   const base = { ...item, priority: "P2" as const, domain: "Produit", title: "Travail ciblé" };
   assert.equal(suggestDailyTool({ ...base, type: "decision" }).tool, "ChatGPT");
   assert.equal(suggestDailyTool({ ...base, type: "documentation" }).tool, "Ollama");
-  assert.equal(suggestDailyTool({ ...base, type: "feature" }).tool, "Cline");
+  assert.equal(suggestDailyTool({ ...base, type: "feature", title: "Correction responsive de l’interface", summary: "Ajustement visuel local" }).tool, "Cline");
+  assert.equal(suggestDailyTool({ ...base, type: "feature", summary: "Logique métier complexe" }).tool, "Codex");
 });
 
 test("configurations et checklist viennent du document unique ; le brief reste sans actualités", () => {

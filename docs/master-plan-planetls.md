@@ -1,5 +1,79 @@
 # Master Plan PlanetLS
 
+## PILOTAGE-QUOTIDIEN-01B — Qualification commune des tâches — 12 décembre 2026
+
+**🟠 Partiel — P2 Important pour le lot quotidien ; PLS-DEV-014 reste 🟡 En cours — P1 Prioritaire.** Cycle commun applicable à toutes les tâches et sous-tâches : **Détecter → Prioriser → Affecter l’outil → Exécuter → Vérifier → Clôturer**. Le registre structuré ci-dessous reste la source canonique ; aucune nouvelle base, architecture de stockage ou liste officielle parallèle. S0 et SEC-MFA-01C restent partiels P0 ; **NO-GO bêta maintenu**.
+
+### Audit ciblé de l’existant et décisions
+
+**✅ Vérifié dans le code au 12 décembre.** `masterPlan.ts` lit déjà identifiants canoniques, domaines, statuts fermés, priorités P0–P4, dépendances, blocages, fichiers, critères, dates et preuves textuelles. Ses diagnostics signalent identifiants dupliqués, dépendances inconnues, fiches anciennes et éléments COMPLETED sans référence de preuve ; une référence de fichier ne prouve cependant pas un test. `dailyPlanning.ts` fournit tâches/journées, transitions quotidiennes, acteurs, périmètres, historique d’affectation, tests/commits/notes déclarés, bilans et reports sans stockage. `dailyPilotModel.ts` et `DailyPilot.tsx` affichent les recommandations et les outils. Avant ce lot, `completed` local ne contrôlait pas les preuves et les six recommandations officielles ne filtraient pas les dépendances bloquantes.
+
+**Doublons fonctionnels connus.** Administration et Développement montent déjà le même DailyPilot ; leurs états React restent indépendants. La synthèse Administration et le centre complet Développement conservent leurs responsabilités distinctes (PLS-DEV-006 / PLS-DEV-014), sans fusion automatique des parents. Les doublons documentaires entre tableaux narratifs et registre étaient déjà identifiés : seule la source structurée alimente ce mécanisme. Les archives restent datées et ne deviennent jamais une tâche neuve automatiquement. Les affirmations anciennes « dépendance terminée suffisante » et « clôture locale sans preuve » décrivent le fonctionnement antérieur ; les règles ci-dessous les remplacent pour l’aperçu local. La proposition SQL et le contrat serveur préparé ne sont pas raccordés à une mutation HTTP ; leur alignement avec ces nouveaux contrôles reste obligatoire avant raccordement partagé.
+
+### Modèle minimal commun, sans reclassement historique
+
+Réutiliser `id` (stable), `title`, `domain`, `priority`, `status`, `type`, `dependencies`, `blocker`, `files`, `routes`, `evidence` et `updatedAt`. `trackingId` dépend de l’ordre/priorité et **ne doit pas être utilisé comme identifiant stable**. Les tâches personnelles ont un UUID stable pendant la session. Une sous-tâche à suivre durablement doit avoir son propre identifiant canonique dans le même registre et des dépendances explicites, sans recopier son parent.
+
+Le champ facultatif `governance`, validé par `taskGovernanceSchema` dans `taskGovernance.ts`, complète une fiche seulement après revue :
+
+| Champ | Sens et règle |
+| --- | --- |
+| `state` | État réel explicite, distinct du statut historique et de l’affectation quotidienne. |
+| `advancement` | Type d’avancement facultatif : design, implementation, verification, acceptance. |
+| `requiredEvidence` / `evidence` | Types de preuves attendues / résultats datés pass, fail ou not_run, référence, auteur. Les anciennes preuves textuelles restent disponibles mais ne sont pas converties en PASS. |
+| `verifiedAt` | Dernière vérification réelle déclarée ; ne pas recopier automatiquement updatedAt ni la date d’observation serveur. |
+| `objectiveReached` / `reason` | Confirmation humaine de l’objectif et raison de clôture ou blocage. |
+| `gates` / `criticalActions` | Prérequis P0/migration/sécurité levés ou non ; actions critiques résolues ou justification explicite. |
+| `relations` | Référence cible, proposition covered/merge/verify/distinct, motif et éventuel confirmedBy humain. |
+| `factors` | Sécurité, blocage bêta, impact utilisateur, régression, valeur métier, complexité et urgence ; dépendances issues du champ existant. |
+
+L’outil/acteur recommandé est calculé par `suggestDailyTool`, sans dupliquer une affectation ; le choix effectif et son historique réutilisent le planning quotidien. Les zones restent dans files/routes et les périmètres d’affectation existants. Un champ inconnu n’est pas une preuve d’absence de risque.
+
+### Correspondance des états, sans renommage des statuts existants
+
+| Qualification `state` | Libellé | Correspondance indicative, jamais conversion automatique |
+| --- | --- | --- |
+| `to_verify` | À vérifier | Valeur de lecture de toute fiche sans qualification ; y compris COMPLETED historique. |
+| `design` | Conception | IDEA / TO_PLAN ; décision ou spécification, pas de réalisation attestée. |
+| `business_validated` | Validé métier | Arbitrage approuvé ; pas une preuve de code ni de recette. |
+| `to_implement` | À implémenter | READY / À faire, prérequis à contrôler. |
+| `in_progress` | En cours | IN_PROGRESS ; aucune activité d’agent supposée. |
+| `implemented` | Implémenté | Réalisation déclarée, validation restante ; statut global souvent Partiel/En cours. |
+| `tested` | Testé | Tests déclarés ; recette et critères restants à qualifier. |
+| `acceptance_validated` | Validé en recette | Validation humaine datée ; contrôle final de clôture encore nécessaire. |
+| `blocked` | Bloqué | BLOCKED / Bloqué ; motif et prérequis nécessaires. |
+| `deferred` | Reporté | DEFERRED / Reporté, hors recommandation immédiate. |
+| `abandoned` | Abandonné | Abandonné / cancelled quotidien, historique conservé. |
+| `closed` | Clôturé | COMPLETED / Terminé seulement sur périmètre et preuves vérifiés. |
+
+Les statuts et maturités N0–N5 existants restent en place. « Validé en conception » n’est jamais « terminé techniquement ». P0–P3 restent les priorités actives du quotidien ; P4 est conservé comme tiroir historique/futur, hors recommandations immédiates, sans réattribution automatique. Les lignes historiques ambiguës restent **à vérifier**. Un statut COMPLETED ancien conserve sa valeur documentaire mais ne satisfait plus à lui seul un prérequis qualifié dans DailyPilot.
+
+### Recommandations, déduplication et conflits
+
+Les recommandations immédiates excluent blocage explicite, dépendance inconnue/non clôturée avec preuves, cycle, prérequis P0, migration ou sécurité non levés, report/abandon/clôture et couverture confirmée ailleurs. Les travaux implémentés/testés/en recette sont présentés pour validation plutôt que comme nouvelle implémentation. Une fiche historique ouverte sans dépendance peut encore être proposée **à vérifier humainement**, sans inventer sa maturité. Les facteurs de priorité produisent une proposition P0–P3 expliquée : sécurité, bêta ou urgence → P0 ; sinon impact + valeur + risque de régression + nombre de dépendances borné − complexité. Sans facteurs qualifiés, conserver la priorité officielle ; aucune modification automatique du registre.
+
+Titres normalisés identiques → **à fusionner** ; proximité lexicale suffisante → **à vérifier** ; relation explicite → **déjà couvert**, **à fusionner**, **à vérifier** ou **nouvelle tâche distincte**. Le formulaire de nouvelle tâche compare aussi les tâches sélectionnées et le registre, y compris les travaux terminés/en cours. Une absence de rapprochement n’est pas une preuve d’unicité. Couverture et périmètre ne sont jamais déduits d’un simple titre ; seule une relation covered confirmée humainement exclut la recommandation. Aucune suppression, fusion ou clôture automatique. Les faux positifs sont conservés comme propositions et peuvent être qualifiés distinct dans le registre après revue humaine.
+
+Outil suffisant le moins coûteux : **Codex** pour P0, sécurité, auth, Supabase/RLS, PostgreSQL, migrations, architecture, logique métier et refactor sensible/tests complexes ; **Cline** pour UI/UX/responsive/visuel bornés ; **Ollama** pour documentation/relecture locale simple ; **ChatGPT** pour décisions, stratégie et arbitrage. Le sensible prime sur l’étiquette documentation ; une réalisation non qualifiée reste Codex par prudence. Aucun quota, appel IA ou lancement d’agent. Les recommandations et priorités restent validées manuellement.
+
+Réutilisation du contrôle fichiers/dossiers relatif au dépôt, insensible à la casse Windows ; ajout du conflit sur une même référence fonctionnelle déclarée. Un travail actif/review réserve son périmètre : terminer, réaffecter ou ordonner la mission en conflit avant activation. Des périmètres et références indépendants permettent le parallèle. Aucun verrou inter-postes, surveillance de Codex/Cline, détection de liens symboliques/renommages ou protection d’un périmètre non déclaré. Les relations fonctionnelles entre identifiants différents restent à déclarer/qualifier humainement.
+
+### Preuves, clôture et vues quotidiennes
+
+Preuves typées : tests unitaires, serveur, typecheck, lint, build, Playwright, recette navigateur, Supabase/PostgreSQL/RLS, commit, staging et validation humaine. Définir les preuves nécessaires au périmètre ; un commit ou une modification de fichier seul ne suffit pas. Pour chaque type attendu, le dernier résultat déclaré doit être pass ; un fail/not_run ultérieur invalide le PASS antérieur. Les preuves sont des déclarations vérifiables, pas des commandes exécutées automatiquement par le formulaire.
+
+La transition quotidienne review → completed signifie désormais **validé et clôturé** : recette validée, objectif atteint, liste de preuves attendues non vide, preuves présentes avec validation humaine obligatoire, date réelle et motif renseignés, gates levées, actions critiques résolues ou justifiées, dépendances et blocage officiel levés. `implemented` peut rester sans validation. Aucun statut local ne modifie le Master Plan. Le report conserve les preuves dans la journée source ; la cible conserve les exigences de preuve et prérequis, mais repart à vérifier sans résultats ni validation fraîche.
+
+DailyPilot conserve sa structure et ajoute des volets repliés : **À faire maintenant**, **Bloqué** avec motif, **En attente de validation**, **Déjà couvert ailleurs**, **À fusionner**, **outil moins coûteux**, **Risque de conflit IA**, **Implémenté non validé**, **Validé et clôturé**, **Historique à vérifier**. Une tâche bloquée peut être sélectionnée pour examen sans autoriser son activation. La saisie de qualification/preuves reste locale, temporaire et perdue au rechargement ; les décisions durables sont à reporter dans le registre versionné après revue.
+
+### Preuves de mission, limites et prochaine action
+
+**✅ Vérifié sur tests locaux :** 50 tests ciblés réussis (quotidien, planning, contrat serveur sur doubles, parseur/registre/vues Master Plan et dix scénarios de gouvernance). Après précision du report, ses deux suites concernées ont été rejouées : 17/17 PASS. TypeScript application et Playwright PASS ; ESLint ciblé TS/TSX PASS. Playwright isolé : 3/3 PASS après correction des sélecteurs du compteur et du nouveau formulaire ; sélection, affectation, conflits, conception distincte de clôture, preuves manquantes, validation humaine, dépendances, report et perte au rechargement. Captures réelles desktop 1440 et mobile 390 relues, rendu également contrôlé à 768 ; aucun débordement horizontal constaté. Le harnais réutilise le vrai composant avec toute requête distante bloquée ; il ne valide pas une session réelle. `development:check` PASS, 70 fiches, alertes d’ancienneté conservées. Les premiers lancements de npm/Node ont rencontré la politique PowerShell ou EPERM sur le chemin utilisateur ; les commandes Node locales ont ensuite été exécutées avec autorisation d’élévation de l’outil, sans changement de droits du projet. Aucun test de production ni requête Supabase/RLS réelle ; Auth, droits, paiements, offres, RLS et connexion rapide inchangés. Aucune migration, écriture distante, nouvelle dépendance, commit ou push.
+
+**À vérifier :** toutes les fiches historiques non qualifiées, preuves réelles, facteurs de priorité et correspondances fonctionnelles ; recette authentifiée Administration et qualification sur les deux postes ; disponibilité et permissions du futur stockage partagé. Les tests serveur vérifient les refus avec doubles, pas les ACL/RLS effectives. Avant raccordement partagé : aligner le contrat serveur/SQL sur la qualification et les gardes de clôture, tester accès autorisé/refus inter-rôles et workspaces, MFA/chemin serveur, migrations fraîche/existante et rollback selon le lot existant. Pas de nouveau chantier ni d’audit redondant.
+
+**Décision et roadmap :** étendre le modèle existant avec métadonnées facultatives et fonctions pures ; conserver les statuts historiques sans faux classement. PLS-DEV-014 reste En cours/P1, PILOTAGE-QUOTIDIEN-01B Partiel/P2. Prochain pas : qualifier humainement les premières tâches réellement exécutables puis poursuivre la persistance partagée déjà prévue, sans détourner cette amélioration locale en refonte globale. Aucune idée métier ajoutée ; le doublon Administration/Développement reste rattaché à ce lot.
+
 ## PLS-DROITS-01 — Autorisations PlanetLS — 9 décembre 2026
 
 **✅ Terminé pour la conception documentaire. Implémentation partielle selon les chantiers, qualification à poursuivre. NO-GO bêta maintenu.** Les 60 arbitrages validés par Nathalie, leur matrice par espace/ressource/action et les correspondances A–R figurent dans [la référence PLS-DROITS-01](conception-pls-droits-01.md). Les repères réutilisent les chantiers existants et les [arbitrages du 8 décembre](master-consolidation-0812.md). La [matrice commerciale PLS-BILL-001](matrice-offres-droits-pls-bill-001.md) reste la référence des offres. ARB-04 maintient le règlement direct.
@@ -4620,13 +4694,25 @@ Les limites connues doivent etre consignees soit dans la mise a jour ciblee du l
       "domain": "Pilotage",
       "title": "Cockpit Développement fiable et synchronisé",
       "summary": "Chaîne Master Plan -> extraction -> page Développement sans double source cachée.",
+      "governance": {
+        "state": "in_progress",
+        "advancement": "implementation",
+        "requiredEvidence": ["unit", "typecheck", "lint", "playwright", "human"],
+        "objectiveReached": false,
+        "reason": "Qualification commune locale ajoutée le 12 décembre 2026 ; partage et recette authentifiée du chantier parent restent ouverts.",
+        "relations": [{
+          "targetId": "PLS-DEV-006",
+          "disposition": "distinct",
+          "reason": "Composant DailyPilot partagé, mais synthèse Administration et centre Développement ont des responsabilités et critères distincts ; ne pas fusionner les parents."
+        }]
+      },
       "status": "IN_PROGRESS",
       "priority": "P1",
       "type": "documentation",
       "persona": "Admin",
       "phase": "Pilotage produit et technique",
-      "updatedAt": "2026-12-06",
-      "nextAction": "CONSOLIDATION-0612 : recette visuelle du Pilotage quotidien validée, qualification technique authentifiée et données restantes. PILOTAGE-QUOTIDIEN-01B : planning partagé, journal conception/travaux/décisions, brief manuel et preuves techniques ; résorber le doublon en faisant de Développement le centre opérationnel complet et d’Administration une synthèse, sans refonte esthétique immédiate ni stockage parallèle. Inventorier le poste professionnel avant synchronisation Git ; reprendre le rappel SUPABASE-API-01 du 7 décembre 2026 à 14 h (Paris).",
+      "updatedAt": "2026-12-12",
+      "nextAction": "PILOTAGE-QUOTIDIEN-01B, 12 décembre 2026 : qualifier humainement les premières tâches et leurs preuves, conserver les archives à vérifier. Aligner le futur serveur/SQL sur la qualification et les gardes de clôture avant planning partagé ; recette authentifiée, RLS inter-workspaces et deux postes restantes. Poursuivre journal conception/travaux/décisions et brief manuel, avec Administration en synthèse et Développement en centre complet, sans stockage parallèle. Le rappel SUPABASE-API-01 daté du 7 décembre reste historique, réalisation à confirmer.",
       "validationCriteria": [
         "Source canonique unique explicitée",
         "Commande de contrôle en échec clair sur données invalides",
@@ -4639,7 +4725,7 @@ Les limites connues doivent etre consignees soit dans la mise a jour ciblee du l
         "docs/master-plan-planetls.md",
         "src/app/dashboard/admin/(product-tech)/developpement/"
       ],
-      "progressLabel": "PILOTAGE-QUOTIDIEN-01A : vue quotidienne de lecture réalisée ; 6 tests ciblés, TypeScript et lint ciblé réussis, rendu isolé desktop/tablette/mobile vérifié. Recette authentifiée et interactions hydratées restantes ; cockpit global en cours, aucune activité d'outil ou synchronisation distante supposée.",
+      "progressLabel": "Qualification commune locale 01B : conception, implémentation et validation séparées ; dépendances filtrées, rapprochements proposés, outils et conflits déclarés, preuves exigées pour clôturer. Tests de gouvernance locaux acquis, recette authentifiée et partage restants ; chantier parent en cours, aucune validation globale déduite.",
       "source": "docs/master-plan-planetls.md#registre-structure-du-developpement ; rattachement des mises à jour P0 de gouvernance du 24 août 2026",
       "evidence": [
         "docs/master-plan-planetls.md",
