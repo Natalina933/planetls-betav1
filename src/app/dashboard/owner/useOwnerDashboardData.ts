@@ -16,7 +16,8 @@ type OwnerHousingRow = {
   statut: string | null;
   photo_principale?: string | null;
   infos?: {
-    equipements?: string[];
+    equipements?: unknown;
+    amenities?: unknown;
     property_type?: string;
     guest_capacity?: number;
     bedroom_count?: number;

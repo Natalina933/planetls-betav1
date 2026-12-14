@@ -64,12 +64,12 @@ export default function OwnerDashboardPage() {
       configurationStatus={{
         completed: ownerProgress.completed,
         total: ownerProgress.total,
-        isComplete: user.onboarding_complete === true || ownerProgress.isComplete,
+        isComplete: ownerProgress.isComplete,
         onResume: resumeOwnerOnboarding,
       }}
     />
     <OwnerPostSignupOnboarding
-      open={onboardingOpen && user.onboarding_complete === false}
+      open={onboardingOpen && !ownerProgress.isComplete}
       currentStep={ownerProgress.nextStep}
       onClose={() => setOnboardingOpen(false)}
       onPostpone={postponeOwnerOnboarding}

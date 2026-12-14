@@ -7,6 +7,7 @@ import Link from "next/link";
 import { ArrowUpRight, CalendarDays, ChevronLeft, ChevronRight, CircleCheck, FileText, House, MessageCircle, Plus, Search, Sparkles, Wrench } from "lucide-react";
 import type { useOwnerDashboardData } from "@/app/dashboard/owner/useOwnerDashboardData";
 import { matchesHousingReference } from "@/app/lib/listingReferences";
+import { readHousingAmenities } from "@/types/housing";
 import { ownerDashboardContent as copy } from "./ownerDashboardContent";
 import { Card, CardHeader, CardBody } from "@/components/ui/Card/Card";
 import { Button } from "@/components/ui/Button/Button";
@@ -143,13 +144,9 @@ export default function OwnerDashboardView({
   const upcomingStays = stays.filter((stay) => isWithinNextDays(stay.scheduled_start, today, 7));
   const missionsToOrganize = data.missions.filter(isMissionToOrganize);
   const actionRequests = data.serviceRequests.filter(isOwnerActionRequest);
-  const actionsRequiredCount = pendingQuotes.length + actionRequests.length;
   const monthlyExpenses = data.invoices
     .filter((invoice) => invoice.status !== "canceled" && isCurrentMonth(invoice.created_at || invoice.due_date || invoice.updated_at, today))
     .reduce((total, invoice) => total + (invoice.total_amount ?? invoice.balance_amount ?? 0), 0);
-  const actionsRequiredHint = actionsRequiredCount > 0
-    ? [pendingQuotes.length ? countLabel(pendingQuotes.length, "devis", "devis") : null, actionRequests.length ? countLabel(actionRequests.length, "demande", "demandes") : null].filter(Boolean).join(" · ")
-    : "Rien à traiter";
   const nextArrival = arrivals[0] ?? null;
   const nextArrivalNights = nextArrival ? (() => {
     const start = validDate(nextArrival.scheduled_start);
@@ -161,19 +158,23 @@ export default function OwnerDashboardView({
     { label: copy.checkQuotes, count: pendingQuotes.length, href: `${root}/devis` },
     { label: copy.checkInvoices, count: data.pendingInvoices.length, href: `${root}/factures` },
     { label: copy.answerMessages, count: data.unreadConversationCount, href: `${root}/messages` },
-    { label: copy.followRequests, count: data.requestsCount, href: `${root}/demandes` },
+    { label: copy.followRequests, count: actionRequests.length, href: `${root}/demandes` },
   ].filter((action) => action.count > 0);
+  const actionsRequiredCount = actions.reduce((total, action) => total + action.count, 0);
+  const actionsRequiredHint = actionsRequiredCount > 0
+    ? countLabel(actions.length, "catégorie à traiter", "catégories à traiter")
+    : "Rien à traiter";
   const documents = [...data.latestQuotes.map((quote) => ({ id: `quote-${quote.id}`, title: quote.quote_number || copy.estimate, type: copy.estimate, href: `${root}/devis` })), ...data.latestInvoices.map((invoice) => ({ id: `invoice-${invoice.id}`, title: invoice.invoice_number || copy.invoice, type: copy.invoice, href: `${root}/factures` }))];
   const searchItems = [...data.properties.map((property) => ({ id: `housing-${property.id}`, title: property.nom_logement || copy.unknownProperty, detail: property.ville || "", href: `${root}/logements/${property.id}` })), ...arrivals.map((stay) => ({ id: stay.id, title: stay.title || copy.upcoming, detail: propertyName(stay), href: `${root}/missions/${stay.id}` })), ...documents.map((document) => ({ ...document, detail: document.type }))];
   const results = query.trim() ? searchItems.filter((item) => normalize(`${item.title} ${item.detail}`).includes(normalize(query.trim()))) : [];
   const ownerKpis = [
     { label: "Séjours à venir", value: String(upcomingStays.length), hint: upcomingStays.length > 0 ? "7 prochains jours" : "Aucun séjour prévu", href: `${root}/planning` },
     { label: "Missions à organiser", value: String(missionsToOrganize.length), hint: missionsToOrganize.length > 0 ? "Sans intervenant" : "Tout est organisé", href: `${root}/missions/overview`, tone: missionsToOrganize.length > 0 ? "attention" : "calm" },
-    { label: "Actions requises", value: String(actionsRequiredCount), hint: actionsRequiredHint, href: `${root}/devis`, tone: actionsRequiredCount > 0 ? "attention" : "calm" },
+    { label: "Actions requises", value: String(actionsRequiredCount), hint: actionsRequiredHint, href: "#owner-actions", tone: actionsRequiredCount > 0 ? "attention" : "calm" },
     { label: "Résultat du mois", value: "—", hint: "Données incomplètes", href: `${root}/finances/overview`, tone: monthlyExpenses > 0 ? "neutral" : "calm" },
   ];
   const nextStepItems = data.missions.flatMap((mission): (DashboardTimelineItem & { sortDate: number })[] => {
-    if (isCanceled(mission)) return [];
+    if (isCanceled(mission) || normalizeStatus(mission.status) === "completed") return [];
     const timelineProperty = data.properties.find((property) => matchesHousingReference({ propertyId: mission.property_id ?? null, metadata: mission.metadata ?? null }, property.id));
     const timelinePropertyName = timelineProperty?.nom_logement ?? "Logement";
     const timelineImageUrl = timelineProperty?.photo_principale ? toHousingPhotoUrl(timelineProperty.photo_principale, timelineProperty.id) : undefined;
@@ -181,7 +182,7 @@ export default function OwnerDashboardView({
     const meta = mission.concierge_name ? `Intervenant : ${mission.concierge_name}` : undefined;
     const items: (DashboardTimelineItem & { sortDate: number })[] = [];
     const start = validDate(mission.scheduled_start);
-    if (start && isSameLocalDay(start, today)) {
+    if (start && isWithinNextDays(mission.scheduled_start, today, 7)) {
       items.push({
         id: `${mission.id}-start`,
         status: isStay(mission) ? "active" : isCleaningMission(mission) ? "success" : timelineStatus(mission.status),
@@ -197,7 +198,7 @@ export default function OwnerDashboardView({
       });
     }
     const end = validDate(mission.scheduled_end);
-    if (isStay(mission) && end && isSameLocalDay(end, today)) {
+    if (isStay(mission) && end && isWithinNextDays(mission.scheduled_end, today, 7)) {
       items.push({
         id: `${mission.id}-end`,
         status: "warning",
@@ -214,28 +215,25 @@ export default function OwnerDashboardView({
     }
     return items;
   }).sort((a, b) => a.sortDate - b.sortDate).slice(0, 4).map(({ sortDate: _sortDate, ...item }) => item);
-  const emptyTomorrow = new Date(today);
-  emptyTomorrow.setDate(emptyTomorrow.getDate() + 1);
-  const displayedNextStepItems = nextStepItems.length ? nextStepItems : [
-    { id: "empty-departure", dateLabel: "Aujourd'hui", date: shortDateLabel(today), time: "10:00", title: "Logement", description: "Départ", meta: "Aucun séjour planifié", status: "pending" as const, statusLabel: "À venir" },
-    { id: "empty-arrival", dateLabel: "Demain", date: shortDateLabel(emptyTomorrow), time: "16:00", title: "Logement", description: "Arrivée", meta: "Aucun séjour planifié", status: "pending" as const, statusLabel: "À venir" },
-    { id: "empty-intervention", dateLabel: "À venir", date: "—", time: "—", title: "Logement", description: "Intervention", meta: "Aucune intervention planifiée", status: "warning" as const, statusLabel: "À confirmer" },
-  ];
   const configurationTotal = configurationStatus?.total ?? OWNER_CONFIGURATION_STEPS.length;
   const configurationCompleted = Math.max(0, Math.min(configurationStatus?.completed ?? 0, configurationTotal));
   const configurationStatusToPass = configurationStatus
     ? {
         completed: configurationCompleted,
         total: configurationTotal,
-        isComplete: configurationStatus.isComplete,
+        isComplete: configurationTotal > 0 && configurationCompleted === configurationTotal,
         onResume: configurationStatus.onResume,
       }
     : undefined;
   return <div className={styles.dashboard} data-owner-dashboard="">
+    <div className={styles.arrivalActions} aria-label="Actions rapides propriétaire">
+      <ButtonLink className={styles.primary} href={`${root}/reservations`}>Ajouter une réservation</ButtonLink>
+      <ButtonLink variant="secondary" href={`${root}/demandes`}>Créer une mission</ButtonLink>
+    </div>
     <div className={styles.dashboardHighlights}>
       {configurationStatusToPass ? (
         <DashboardConfigurationCard
-          steps={OWNER_CONFIGURATION_STEPS}
+          steps={OWNER_CONFIGURATION_STEPS.slice(0, configurationTotal)}
           configurationStatus={configurationStatusToPass}
           expanded
         />
@@ -246,7 +244,7 @@ export default function OwnerDashboardView({
           city: property.ville,
         }))}
         urgentMissions={data.missions?.filter(
-          (mission) => mission.priority === "urgent" && !isCanceled(mission)
+          (mission) => mission.priority === "urgent" && !isCanceled(mission) && normalizeStatus(mission.status) !== "completed"
         ) ?? []}
       />
     </div>
@@ -293,10 +291,10 @@ export default function OwnerDashboardView({
     <div className={styles.search}><Search size={20} aria-hidden="true" /><label className={styles.srOnly} htmlFor="owner-search">{copy.searchLabel}</label><Input bare id="owner-search" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={copy.search} aria-describedby="owner-search-scope" /></div><p id="owner-search-scope" className={styles.muted}>{copy.searchScope}</p>
     {query.trim() && <div className={styles.card} aria-live="polite">{results.length ? results.map((item) => <Link className={styles.row} href={item.href} key={item.id}><strong>{item.title}</strong><span>{item.detail}</span><ArrowUpRight size={16} /></Link>) : copy.noResults}</div>}
     <div className={styles.twoColumns}>
-      <DashboardTimelineCard title="Prochaines étapes" actionLabel="Voir le calendrier" onAction={() => { window.location.href = `${root}/planning`; }} items={displayedNextStepItems} />
-      <Section title={copy.actions}>{actions.length ? actions.map((action) => <Link className={styles.row} key={action.label} href={action.href}><CircleCheck size={19} aria-hidden="true" /><strong>{action.label}</strong><Badge className={styles.badge}>{action.count}</Badge><ChevronRight size={16} /></Link>) : <p className={styles.empty}>{copy.noActions}</p>}</Section>
+      {nextStepItems.length ? <DashboardTimelineCard title="Prochaines étapes" actionLabel="Voir le calendrier" onAction={() => { window.location.href = `${root}/planning`; }} items={nextStepItems} /> : <Section title="Prochaines étapes" href={`${root}/planning`} label="Voir le calendrier"><p className={styles.empty}>Aucun séjour ni aucune intervention planifiés dans les sept prochains jours parmi les éléments chargés.</p></Section>}
+      <Section title={copy.actions} id="owner-actions">{actions.length ? actions.map((action) => <Link className={styles.row} key={action.label} href={action.href}><CircleCheck size={19} aria-hidden="true" /><strong>{action.label}</strong><Badge className={styles.badge}>{action.count}</Badge><ChevronRight size={16} /></Link>) : <p className={styles.empty}>{copy.noActions}</p>}</Section>
     </div>
-    <Section title={copy.properties} href={`${root}/logements/create`} label={copy.addProperty}><div className={styles.propertyGrid}>{data.properties.slice(0, 3).map((property) => <Card className={styles.property} key={property.id}><div className={styles.propertyImage}>{property.photo_principale ? <Image src={toHousingPhotoUrl(property.photo_principale, property.id)} unoptimized alt={property.nom_logement || copy.unknownProperty} fill sizes="(max-width: 700px) 100vw, 33vw" /> : <House size={52} aria-hidden="true" />}<Badge className={styles.badge} data-tone={["active", "published"].includes(property.statut ?? "") ? "success" : "warning"}>{["active", "published"].includes(property.statut ?? "") ? copy.online : copy.draft}</Badge></div><div className={styles.propertyBody}><h3>{property.nom_logement || copy.unknownProperty}</h3><p>{property.ville || copy.unknownProperty}</p><p className={styles.muted}>{[property.infos?.property_type, typeof property.infos?.guest_capacity === "number" ? copy.guests(property.infos.guest_capacity) : null].filter(Boolean).join(" · ")}</p><p className={styles.muted}>{[typeof property.infos?.bedroom_count === "number" ? copy.bedrooms(property.infos.bedroom_count) : null, typeof property.infos?.bathroom_count === "number" ? copy.bathrooms(property.infos.bathroom_count) : null, typeof property.infos?.surface_sqm === "number" ? copy.area(property.infos.surface_sqm) : null].filter(Boolean).join(" · ")}</p><p className={styles.muted}>{property.infos?.equipements?.slice(0, 3).join(" · ")}</p><div className={styles.propertyActions}><Link href={`${root}/logements/${property.id}`}>{copy.details}<ArrowUpRight size={15} /></Link><Link href={`${root}/logements/${property.id}`}>{copy.edit}</Link></div></div></Card>)}</div>{!data.properties.length && <div className={styles.empty}><House size={35} /><p>{copy.noProperties}</p><ButtonLink className={styles.primary} href={`${root}/logements/create`}><Plus size={17} />{copy.addProperty}</ButtonLink></div>}<ButtonLink variant="ghost" className={styles.sectionLink} href={`${root}/logements`}>{copy.allPropertiesLink}<ArrowUpRight size={15} aria-hidden="true" /></ButtonLink></Section>
+    <Section title={copy.properties} href={`${root}/logements/create`} label={copy.addProperty}><div className={styles.propertyGrid}>{data.properties.slice(0, 3).map((property) => <Card className={styles.property} key={property.id}><div className={styles.propertyImage}>{property.photo_principale ? <Image src={toHousingPhotoUrl(property.photo_principale, property.id)} unoptimized alt={property.nom_logement || copy.unknownProperty} fill sizes="(max-width: 700px) 100vw, 33vw" /> : <House size={52} aria-hidden="true" />}<Badge className={styles.badge} data-tone={["active", "published"].includes(property.statut ?? "") ? "success" : "warning"}>{["active", "published"].includes(property.statut ?? "") ? copy.online : copy.draft}</Badge></div><div className={styles.propertyBody}><h3>{property.nom_logement || copy.unknownProperty}</h3><p>{property.ville || copy.unknownProperty}</p><p className={styles.muted}>{[property.infos?.property_type, typeof property.infos?.guest_capacity === "number" ? copy.guests(property.infos.guest_capacity) : null].filter(Boolean).join(" · ")}</p><p className={styles.muted}>{[typeof property.infos?.bedroom_count === "number" ? copy.bedrooms(property.infos.bedroom_count) : null, typeof property.infos?.bathroom_count === "number" ? copy.bathrooms(property.infos.bathroom_count) : null, typeof property.infos?.surface_sqm === "number" ? copy.area(property.infos.surface_sqm) : null].filter(Boolean).join(" · ")}</p><p className={styles.muted}>{readHousingAmenities(property.infos).slice(0, 3).join(" · ")}</p><div className={styles.propertyActions}><Link href={`${root}/logements/${property.id}`}>{copy.details}<ArrowUpRight size={15} /></Link><Link href={`${root}/logements/${property.id}`}>{copy.edit}</Link></div></div></Card>)}</div>{!data.properties.length && <div className={styles.empty}><House size={35} /><p>{copy.noProperties}</p><ButtonLink className={styles.primary} href={`${root}/logements/create`}><Plus size={17} />{copy.addProperty}</ButtonLink></div>}<ButtonLink variant="ghost" className={styles.sectionLink} href={`${root}/logements`}>{copy.allPropertiesLink}<ArrowUpRight size={15} aria-hidden="true" /></ButtonLink></Section>
     <Section title={copy.performance} href={`${root}/finances/overview`} label={copy.statistics}><div className={styles.performance}>{[copy.revenue, copy.occupancy, copy.rating, copy.forecast].map((label) => <div key={label}><span>{label}</span><strong>{label === copy.rating && data.averageRating !== null && data.averageRating !== undefined ? `${data.averageRating.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} / 5` : "—"}</strong><small>{label === copy.rating ? copy.recentData : copy.unavailable}</small></div>)}</div><p className={styles.muted}>{copy.performanceHint}</p></Section>
     <div className={styles.twoColumns}><StayCalendar stays={stays} properties={data.properties} /><Section title={copy.recentInterventions} href={`${root}/missions`} label={copy.allInterventions}>{interventions.length ? [...interventions].sort((a, b) => (validDate(b.updated_at || b.scheduled_start)?.getTime() ?? 0) - (validDate(a.updated_at || a.scheduled_start)?.getTime() ?? 0)).slice(0, 3).map((mission) => <Link className={styles.row} key={mission.id} href={`${root}/missions/${mission.id}`}><span className={styles.icon}><Wrench size={18} /></span><div><strong>{mission.title || copy.recentInterventions}</strong><span>{propertyName(mission)}</span><small>{dateLabel(mission.scheduled_start)}</small></div><Badge className={styles.badge} data-tone={mission.status === "completed" ? "success" : mission.status === "in_progress" ? "info" : "warning"}>{copy.statuses[mission.status ?? ""] ?? copy.unknownDate}</Badge></Link>) : <p className={styles.empty}>{copy.noInterventions}</p>}</Section></div>
     <div className={styles.twoColumns}><Section title={copy.messages} href={`${root}/messages`} label={copy.allMessages}>{data.conversations.length ? data.conversations.slice(0, 3).map((conversation) => <Link className={styles.row} key={conversation.id} href={`${root}/messages`}><span className={styles.icon}><MessageCircle size={19} /></span><div><strong>{conversation.counterpart_name || conversation.subject || copy.messageFallback}</strong><span>{conversation.last_message_preview || copy.noPreview}</span><small>{dateLabel(conversation.last_message_at)}</small></div>{Boolean(conversation.unread_count) && <Badge className={styles.badge}>{conversation.unread_count}</Badge>}</Link>) : <p className={styles.empty}>{copy.noMessages}</p>}</Section><Section title={copy.documents} href={`${root}/documents`} label={copy.allDocuments}>{documents.length ? documents.slice(0, 3).map((document) => <Link className={styles.row} href={document.href} key={document.id}><FileText size={22} aria-hidden="true" /><div><strong>{document.title}</strong><small>{document.type}</small></div><ArrowUpRight size={16} /></Link>) : <p className={styles.empty}>{copy.noDocuments}</p>}</Section></div>

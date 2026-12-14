@@ -123,13 +123,9 @@ export function PlanetLSNetworkCard({
         </Link>
       </header>
 
-      <div className={styles.urgentTicker} aria-live="polite">
+      {urgentMissions.length > 0 ? <div className={styles.urgentTicker} aria-live="polite">
         <div className={styles.tickerContent}>
-          {(urgentMissions?.length > 0 ? urgentMissions : [
-            { id: "test-1", displayText: "⚠️  Ménage à terminer - Appartement A - Aujourd'hui", href: "/dashboard/owner/missions" },
-            { id: "test-2", displayText: "⚠️  Dépannage serrure - 12 Rue de Paris - 15:30", href: "/dashboard/owner/missions" },
-            { id: "test-3", displayText: "⚠️  Check-out urgent - La Villa - Demain", href: "/dashboard/owner/missions" },
-          ]).map((mission) => (
+          {urgentMissions.map((mission) => (
             <Link
               key={mission.id}
               href={mission.href}
@@ -139,7 +135,7 @@ export function PlanetLSNetworkCard({
             </Link>
           ))}
         </div>
-      </div>
+      </div> : null}
 
       <div className={styles.categories}>
         {categories.map((category) => (

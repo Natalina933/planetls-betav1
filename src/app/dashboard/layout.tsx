@@ -398,6 +398,7 @@ export default function DashboardLayout({
       data-dashboard-hero={showHeaderBandeau ? "" : undefined}
       data-concierge-home={isConciergeHome ? "" : undefined}
       data-owner-dashboard={isOwnerPage ? "" : undefined}
+      data-owner-home={isOwnerHome ? "" : undefined}
       data-owner-profile={isOwnerPage && (pathname.includes("/settings") || pathname.includes("/profile")) ? "" : undefined}
     >
       <Suspense fallback={null}>

@@ -54,6 +54,11 @@ export function readHousingPlatforms(infos: unknown, primary: unknown): string[]
   return [...new Set([...readChoiceValues(record.platforms, record.plateformes, record.platform), cleanString(primary)].filter(Boolean))];
 }
 
+export function readHousingAmenities(infos: unknown): string[] {
+  const record = asRecord(infos);
+  return readChoiceValues(record.amenities, record.equipements);
+}
+
 export function validateHousingChoices(platforms: unknown, amenities: unknown, primary: unknown): string | null {
   const validList = (value: unknown) =>
     Array.isArray(value) && value.every((item) => typeof item === "string" && item.trim().length > 0);
@@ -485,7 +490,7 @@ export function normalizeOwnerFromProfile(
 
 export function normalizeHousingRow(row: HousingRow): ConciergeHousing {
   const infos = asRecord(row.infos);
-  const amenities = readChoiceValues(infos.amenities, infos.equipements);
+  const amenities = readHousingAmenities(infos);
   const proprietaire = asRecord(row.proprietaire);
   const location = asRecord(row.location);
   const menage = asRecord(row.menage);

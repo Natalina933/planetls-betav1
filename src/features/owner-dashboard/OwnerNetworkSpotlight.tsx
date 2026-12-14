@@ -122,12 +122,13 @@ export function OwnerNetworkSpotlight({
     .slice(0, 10) // Limit to 10 missions
     .map((mission) => {
       const title = mission.title || "Mission urgente";
-      const date = mission.scheduled_start
-        ? new Date(mission.scheduled_start).toLocaleDateString("fr-FR", {
+      const scheduledDate = mission.scheduled_start ? new Date(mission.scheduled_start) : null;
+      const date = scheduledDate && Number.isFinite(scheduledDate.getTime())
+        ? scheduledDate.toLocaleDateString("fr-FR", {
             day: "numeric",
             month: "short",
           })
-        : "Aujourd'hui";
+        : "Date non planifiée";
       const property = mission.property_name || "";
       const displayText = property ? `${title} - ${property} - ${date}` : `${title} - ${date}`;
       return {
