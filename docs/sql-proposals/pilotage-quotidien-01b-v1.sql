@@ -66,6 +66,7 @@ create table pilotage_private.day_tasks (
   -- Priorité de travail quotidienne uniquement ; jamais priorité officielle.
   daily_priority text not null check (daily_priority in ('P0','P1','P2','P3')),
   actor text check (actor in ('Codex','Cline','Ollama','ChatGPT/Doty','Nat')),
+  feature text check (length(btrim(feature)) between 1 and 200),
   blocked_reason text,
   notes text not null default '',
   version bigint not null default 1 check (version > 0),
@@ -266,34 +267,44 @@ begin
     and (candidate.path=other.path
       or (candidate.kind='directory' and pg_catalog.starts_with(other.path,candidate.path||'/'))
       or (other.kind='directory' and pg_catalog.starts_with(candidate.path,other.path||'/')));
-  if conflicts is not null then raise exception 'PILOTAGE_SCOPE_CONFLICT' using errcode='40001', detail=conflicts::text; end if;
+  if conflicts is not null or exists (
+    select 1 from pilotage_private.day_tasks candidate
+    join pilotage_private.day_tasks active on active.workspace_id=candidate.workspace_id and active.feature=candidate.feature
+    where candidate.workspace_id=p_workspace and candidate.work_date=p_date and candidate.task_id=p_task
+      and (active.work_date,active.task_id) <> (p_date,p_task)
+      and active.status in ('in_progress','review')
+  ) then raise exception 'PILOTAGE_SCOPE_CONFLICT' using errcode='40001'; end if;
 end $$;
 
-create function pilotage_private.check_ready(p_workspace uuid,p_date date,p_task uuid,p_registry jsonb) returns void
+create function pilotage_private.check_ready(p_workspace uuid,p_date date,p_task uuid,p_registry jsonb,p_target_status text) returns void
 language plpgsql security definer set search_path = '' as $$
-declare task pilotage_private.tasks; official jsonb; dependency text;
+declare task pilotage_private.tasks; official jsonb;
 begin
   select * into strict task from pilotage_private.tasks where workspace_id=p_workspace and id=p_task;
   if exists(select 1 from pilotage_private.dependencies d where d.workspace_id=p_workspace and d.task_id=p_task
     and not exists(select 1 from pilotage_private.day_tasks done where done.workspace_id=p_workspace and done.work_date=p_date and done.task_id=d.depends_on_id and done.status='completed')) then
     raise exception 'PILOTAGE_DEPENDENCY_OPEN' using errcode='23514';
   end if;
-  if task.origin <> 'master_plan' then return; end if;
+  if task.origin <> 'master_plan' then
+    -- La qualification des tâches personnelles n'est pas encore persistée.
+    if p_target_status='completed' then raise exception 'PILOTAGE_CLOSURE_UNVERIFIED' using errcode='23514'; end if;
+    return;
+  end if;
   official := p_registry->'items'->task.master_plan_ref;
-  if official is null or pg_catalog.jsonb_typeof(official->'dependencies') is distinct from 'array'
+  if official is null or pg_catalog.jsonb_typeof(official->'ready') is distinct from 'boolean'
     or (p_registry->>'sha') !~ '^[0-9a-f]{40}$' or p_registry->>'sha' is null then
     raise exception 'PILOTAGE_REGISTRY_UNAVAILABLE' using errcode='55000';
   end if;
-  if coalesce(official->>'blocker','') <> '' or coalesce(official->>'status','') not in ('IDEA','TO_PLAN','READY','IN_PROGRESS','TO_VERIFY') then
+  if official->'ready' is distinct from 'true'::jsonb
+    or coalesce(official->>'status','') not in ('IDEA','TO_PLAN','READY','IN_PROGRESS','TO_VERIFY','COMPLETED') then
     raise exception 'PILOTAGE_OFFICIAL_BLOCKED' using errcode='23514';
   end if;
-  for dependency in select jsonb_array_elements_text(official->'dependencies') loop
-    if coalesce(p_registry->'items'->dependency->>'status','') <> 'COMPLETED'
-      and not exists(select 1 from pilotage_private.day_tasks done join pilotage_private.tasks dt on dt.workspace_id=done.workspace_id and dt.id=done.task_id
-        where done.workspace_id=p_workspace and done.work_date=p_date and done.status='completed' and dt.master_plan_ref=dependency) then
-      raise exception 'PILOTAGE_DEPENDENCY_OPEN' using errcode='23514';
-    end if;
-  end loop;
+  if p_target_status='completed' and official->'canComplete' is distinct from 'true'::jsonb then
+    raise exception 'PILOTAGE_CLOSURE_UNVERIFIED' using errcode='23514';
+  end if;
+  if official->>'status'='COMPLETED' and p_target_status<>'completed' then
+    raise exception 'PILOTAGE_OFFICIAL_BLOCKED' using errcode='23514';
+  end if;
 end $$;
 
 create function pilotage_private.next_workday(p_workspace uuid,p_date date) returns date
@@ -388,8 +399,8 @@ begin
       or task.brief_ref is distinct from p_request->>'briefRef' or task.local_title is distinct from p_request->>'title' then
       raise exception 'PILOTAGE_TASK_ID_CONFLICT' using errcode='23514';
     end if;
-    insert into pilotage_private.day_tasks(workspace_id,work_date,task_id,daily_priority)
-      values(p_workspace,workdate,taskid,p_request->>'priority');
+    insert into pilotage_private.day_tasks(workspace_id,work_date,task_id,daily_priority,feature)
+      values(p_workspace,workdate,taskid,p_request->>'priority',p_request->>'masterPlanRef');
     eventtype:='selected'; eventto:='todo';
   elsif operation in ('assign','transition','update_task','dependencies','evidence') then
     select * into strict old from pilotage_private.day_tasks where workspace_id=p_workspace and work_date=workdate and task_id=taskid;
@@ -403,13 +414,15 @@ begin
         insert into pilotage_private.scopes(workspace_id,work_date,task_id,kind,path)
           values(p_workspace,workdate,taskid,scope->>'kind',pilotage_private.normalize_path(scope->>'path'));
       end loop;
+      update pilotage_private.day_tasks set actor=p_request->>'actor',
+        feature=coalesce(nullif(btrim(p_request->>'feature'),''),feature)
+        where workspace_id=p_workspace and work_date=workdate and task_id=taskid returning feature into old.feature;
       perform pilotage_private.check_conflicts(p_workspace,workdate,taskid);
-      update pilotage_private.day_tasks set actor=p_request->>'actor' where workspace_id=p_workspace and work_date=workdate and task_id=taskid;
-      eventtype:='assigned'; eventdetails:=jsonb_build_object('actor',p_request->>'actor','scopes',p_request->'scopes');
+      eventtype:='assigned'; eventdetails:=jsonb_build_object('actor',p_request->>'actor','scopes',p_request->'scopes','feature',old.feature);
     elsif operation='transition' then
       eventto:=p_request->>'status';
       if not pilotage_private.transition_allowed(old.status,eventto) then raise exception 'PILOTAGE_TRANSITION_DENIED' using errcode='23514'; end if;
-      if eventto in ('in_progress','review','completed') then perform pilotage_private.check_ready(p_workspace,workdate,taskid,p_registry); end if;
+      if eventto in ('in_progress','review','completed') then perform pilotage_private.check_ready(p_workspace,workdate,taskid,p_registry,eventto); end if;
       if eventto in ('in_progress','review') then perform pilotage_private.check_conflicts(p_workspace,workdate,taskid); end if;
       update pilotage_private.day_tasks set status=eventto,blocked_reason=case when eventto='blocked' then p_request->>'reason' else null end
         where workspace_id=p_workspace and work_date=workdate and task_id=taskid;
@@ -468,8 +481,8 @@ begin
         -- Ne pas fusionner ou remplacer une occurrence existante non issue du report.
         raise exception 'PILOTAGE_CARRY_TARGET_EXISTS' using errcode='40001';
       end if;
-      insert into pilotage_private.day_tasks(workspace_id,work_date,task_id,status,daily_priority,actor,blocked_reason)
-        values(p_workspace,target,source_row.task_id,case when source_row.status='blocked' then 'blocked' else 'todo' end,source_row.daily_priority,source_row.actor,source_row.blocked_reason);
+      insert into pilotage_private.day_tasks(workspace_id,work_date,task_id,status,daily_priority,actor,blocked_reason,feature)
+        values(p_workspace,target,source_row.task_id,case when source_row.status='blocked' then 'blocked' else 'todo' end,source_row.daily_priority,source_row.actor,source_row.blocked_reason,source_row.feature);
       insert into pilotage_private.scopes(workspace_id,work_date,task_id,kind,path)
         select workspace_id,target,task_id,kind,path from pilotage_private.scopes where workspace_id=p_workspace and work_date=workdate and task_id=source_row.task_id;
       insert into pilotage_private.carries(workspace_id,task_id,source_date,target_date,command_id) values(p_workspace,source_row.task_id,workdate,target,p_command);

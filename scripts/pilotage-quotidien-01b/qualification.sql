@@ -105,11 +105,12 @@ end $$;
 select pg_temp.send('{"operation":"calendar","weekdays":[0,1,2,3,4,5,6],"exceptions":[]}');
 select pg_temp.send('{"operation":"select_task","date":"2026-12-06","taskId":"30000000-0000-4000-8000-000000000001","origin":"personal","title":"Alpha","priority":"P0"}');
 select pg_temp.send('{"operation":"select_task","date":"2026-12-06","taskId":"30000000-0000-4000-8000-000000000002","origin":"personal","title":"Beta","priority":"P1"}');
-select pg_temp.send('{"operation":"assign","date":"2026-12-06","taskId":"30000000-0000-4000-8000-000000000001","actor":"Codex","scopes":[{"kind":"directory","path":"src/planning/"}]}');
+select pg_temp.send('{"operation":"assign","date":"2026-12-06","taskId":"30000000-0000-4000-8000-000000000001","actor":"Codex","feature":"planning","scopes":[{"kind":"directory","path":"src/planning/"}]}');
 select pg_temp.send('{"operation":"transition","date":"2026-12-06","taskId":"30000000-0000-4000-8000-000000000001","status":"in_progress"}');
 do $$ declare before_state jsonb; after_state jsonb; begin
  select jsonb_build_object('version',(select version from pilotage_private.workspaces where name='A synthétique'),'commands',(select count(*) from pilotage_private.commands),'events',(select count(*) from pilotage_private.events),'scopes',(select count(*) from pilotage_private.scopes)) into before_state;
  begin perform pg_temp.send('{"operation":"assign","date":"2026-12-06","taskId":"30000000-0000-4000-8000-000000000002","actor":"Cline","scopes":[{"kind":"file","path":"src/planning/file.ts"}]}'); raise exception 'Conflit accepté'; exception when serialization_failure then null; end;
+ begin perform pg_temp.send('{"operation":"assign","date":"2026-12-06","taskId":"30000000-0000-4000-8000-000000000002","actor":"Cline","feature":"planning","scopes":[]}'); raise exception 'Conflit fonctionnel accepté'; exception when serialization_failure then null; end;
  select jsonb_build_object('version',(select version from pilotage_private.workspaces where name='A synthétique'),'commands',(select count(*) from pilotage_private.commands),'events',(select count(*) from pilotage_private.events),'scopes',(select count(*) from pilotage_private.scopes)) into after_state;
  if before_state<>after_state then raise exception 'Rollback incomplet'; end if;
  begin perform pg_temp.send('{"operation":"transition","date":"2026-12-06","taskId":"30000000-0000-4000-8000-000000000002","status":"completed"}'); raise exception 'Transition acceptée'; exception when check_violation then null; end;
@@ -134,6 +135,44 @@ do $$ declare v bigint; c uuid:=gen_random_uuid(); request jsonb; a jsonb; b jso
  begin perform pilotage_private.command('10000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000001',c,v,request||'{"targetDate":"2026-12-08"}'); raise exception 'Clé réutilisée acceptée'; exception when serialization_failure then null; end;
  begin perform pilotage_private.command('10000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000001',gen_random_uuid(),v,request); raise exception 'Version obsolète acceptée'; exception when serialization_failure then null; end;
 end $$;
+
+-- Contrat de gouvernance projeté par le serveur de confiance.
+begin;
+do $$
+declare
+  w constant uuid := '10000000-0000-4000-8000-000000000001';
+  official_task constant uuid := '30000000-0000-4000-8000-000000000003';
+  actor_id constant uuid := '00000000-0000-4000-8000-000000000001';
+  projection jsonb := jsonb_build_object('sha', repeat('a',40),
+    'items', '{"PLS-QA":{"status":"READY","ready":false,"canComplete":false}}'::jsonb);
+begin
+  insert into pilotage_private.tasks(workspace_id,id,origin,master_plan_ref,created_by)
+    values(w,official_task,'master_plan','PLS-QA',actor_id);
+  begin
+    perform pilotage_private.check_ready(w,'2026-12-06',official_task,projection,'in_progress');
+    raise exception 'Qualification non prête acceptée';
+  exception when check_violation then
+    if sqlerrm <> 'PILOTAGE_OFFICIAL_BLOCKED' then raise; end if;
+  end;
+  projection := jsonb_set(projection,'{items,PLS-QA,ready}','true');
+  perform pilotage_private.check_ready(w,'2026-12-06',official_task,projection,'review');
+  begin
+    perform pilotage_private.check_ready(w,'2026-12-06',official_task,projection,'completed');
+    raise exception 'Clôture officielle sans preuve acceptée';
+  exception when check_violation then
+    if sqlerrm <> 'PILOTAGE_CLOSURE_UNVERIFIED' then raise; end if;
+  end;
+  projection := jsonb_set(projection,'{items,PLS-QA,canComplete}','true');
+  perform pilotage_private.check_ready(w,'2026-12-06',official_task,projection,'completed');
+  begin
+    perform pilotage_private.check_ready(w,'2026-12-06','30000000-0000-4000-8000-000000000001','{}','completed');
+    raise exception 'Clôture personnelle sans qualification acceptée';
+  exception when check_violation then
+    if sqlerrm <> 'PILOTAGE_CLOSURE_UNVERIFIED' then raise; end if;
+  end;
+end $$;
+rollback;
+
 do $$ begin
  if (select digest from baseline) <> (select md5(jsonb_agg(to_jsonb(p) order by id)::text) from public.profiles p)
   or (select value from public.qa_business_sentinel where id=1) <> 'synthetic-existing-data' then raise exception 'Données témoins modifiées'; end if;

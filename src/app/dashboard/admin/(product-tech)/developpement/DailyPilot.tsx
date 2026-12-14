@@ -23,10 +23,13 @@ export type DailyPilotData = {
 type Props = DailyPilotData & {
   compact?: boolean;
   showLaunchBadge?: boolean;
-  onOpen: (target: "masterPlan" | "journal" | "features") => void;
-};
+} & (
+  { summaryOnly: true } |
+  { summaryOnly?: false; onOpen: (target: "masterPlan" | "journal" | "features") => void }
+);
 
-export function DailyPilot({ plan, commits, reference, prompts, onOpen, compact = false, showLaunchBadge = true }: Props) {
+export function DailyPilot(props: Props) {
+  const { plan, commits, reference, prompts, compact = false, showLaunchBadge = true } = props;
   const daily = buildDailyPilot(plan, commits, reference.observedAt);
   const [tools, setTools] = useState<Record<string, DailyTool>>({});
   const [tasks, setTasks] = useState<PlanningTask[]>([]);
@@ -34,12 +37,13 @@ export function DailyPilot({ plan, commits, reference, prompts, onOpen, compact 
   const [error, setError] = useState("");
   const [weekdays, setWeekdays] = useState<number[]>([0, 1, 2, 3, 4, 5, 6]);
   const [showCarry, setShowCarry] = useState(false);
-  const [sharedStatus, setSharedStatus] = useState<"idle" | "loading" | "unavailable" | "denied" | "error">("idle");
+  const [sharedStatus, setSharedStatus] = useState<"idle" | "loading" | "available" | "unavailable" | "denied" | "error">("idle");
   const checkSharedPlanning = async () => {
     setSharedStatus("loading");
     try {
       const response = await fetch("/api/admin/daily-pilotage", { cache: "no-store", signal: AbortSignal.timeout(8000) });
-      if (response.status === 401 || response.status === 403) setSharedStatus("denied");
+      if (response.ok) setSharedStatus("available");
+      else if (response.status === 401 || response.status === 403) setSharedStatus("denied");
       else if (response.status === 503) setSharedStatus("unavailable");
       else setSharedStatus("error");
     } catch {
@@ -89,14 +93,35 @@ export function DailyPilot({ plan, commits, reference, prompts, onOpen, compact 
       </details>
     </li>;
   };
-  return <section className={`${styles.shell} ${compact ? styles.compact : ""}`} aria-labelledby="daily-pilot-title">
-    <header className={styles.hero}>
+  const heading = <header className={styles.hero}>
       <p className={styles.eyebrow}>Votre point de départ · {date}</p>
       <h2 id="daily-pilot-title">Aujourd’hui, sur PlanetLS</h2>
       {!compact ? <p>Les priorités du Master Plan, les preuves disponibles et la prochaine action à décider.</p> : null}
       {showLaunchBadge ? <Badge>NO-GO bêta</Badge> : null}
       <p><strong>S0 et SEC-MFA-01C : Partiel · P0 Critique.</strong> {compact ? "Lancement bloqué : restauration réelle et MFA à qualifier." : "Restauration réelle et MFA Administration restent à qualifier selon le Master Plan. Aucun indicateur de cette vue ne vaut autorisation de lancement."}</p>
-    </header>
+    </header>;
+  const sharedAccess = <>
+    <Button type="button" variant="secondary" disabled={sharedStatus === "loading"} onClick={checkSharedPlanning}>Vérifier l’accès au planning partagé</Button>
+    <p role="status">
+      {sharedStatus === "loading" ? "Vérification de l’accès en cours…"
+        : sharedStatus === "available" ? "Accès au planning partagé confirmé."
+        : sharedStatus === "denied" ? "Accès au planning partagé refusé. Une session Administration avec MFA est requise."
+        : sharedStatus === "unavailable" ? "Planning partagé indisponible. Le stockage et les accès doivent encore être qualifiés."
+        : sharedStatus === "error" ? "Impossible de vérifier l’accès au planning partagé. Vous pouvez réessayer."
+        : "Le raccordement du planning partagé est en préparation."}
+    </p>
+  </>;
+  if (props.summaryOnly) return <section className={`${styles.shell} ${styles.compact}`} aria-labelledby="daily-pilot-title">
+    {heading}
+    <Card><CardHeader><h3>Pilotage quotidien</h3></CardHeader><CardBody>
+      {daily.valid ? <p>{daily.priorities.length} priorité(s) et {daily.blockers.length} blocage(s) recensés.</p> : <p>Registre de pilotage indisponible.</p>}
+      <Link href="/dashboard/admin/developpement">Ouvrir le centre de pilotage</Link>
+      {sharedAccess}
+    </CardBody></Card>
+  </section>;
+  const { onOpen } = props;
+  return <section className={`${styles.shell} ${compact ? styles.compact : ""}`} aria-labelledby="daily-pilot-title">
+    {heading}
     <nav className={styles.actions} aria-label="Ressources du pilotage quotidien">
       <Button variant="secondary" onClick={() => onOpen("masterPlan")}>Master Plan</Button>
       <Button variant="secondary" onClick={() => onOpen("journal")}>Journal existant</Button>
@@ -106,14 +131,7 @@ export function DailyPilot({ plan, commits, reference, prompts, onOpen, compact 
       <a href="#daily-configurations" onClick={event => { event.preventDefault(); openDisclosure("daily-configurations"); }}>Configurations et lancement</a>
     </nav>
     <Card><CardHeader><h3>Planning sélectionné pour aujourd’hui</h3></CardHeader><CardBody>
-      <Button type="button" variant="secondary" disabled={sharedStatus === "loading"} onClick={checkSharedPlanning}>Vérifier l’accès au planning partagé</Button>
-      <p role="status">
-        {sharedStatus === "loading" ? "Vérification de l’accès en cours…"
-          : sharedStatus === "denied" ? "Accès au planning partagé refusé. Une session Administration avec MFA est requise."
-          : sharedStatus === "unavailable" ? "Planning partagé indisponible. Le stockage et les accès doivent encore être qualifiés."
-          : sharedStatus === "error" ? "Impossible de vérifier l’accès au planning partagé. Vous pouvez réessayer."
-          : "Le raccordement du planning partagé est en préparation."}
-      </p>
+      {sharedAccess}
       <p><strong>Aperçu local temporaire · {day.date} · Europe/Paris</strong></p>
       <p>Aucun planning partagé disponible. Données en mémoire uniquement : perdues au rechargement, en quittant cette vue ou à la fermeture. Aucune synchronisation entre comptes, onglets ou postes. Ne saisissez aucune donnée sensible.</p>
       <p>Le statut quotidien ne modifie jamais le statut officiel du Master Plan. Aucun agent externe n’est lancé ou surveillé ; seuls les périmètres déclarés sont comparés.</p>

@@ -52,10 +52,12 @@ export function closureIssues(governance?: TaskGovernance): string[] {
   for (const action of governance.criticalActions.filter(action => !action.resolved && !action.justification?.trim())) issues.push(`Action critique ouverte : ${action.id}.`);
   return issues;
 }
-export function isVerifiedClosed(item: DevelopmentRegistryItem): boolean {
+type GovernedDependency = Pick<DevelopmentRegistryItem, "id" | "status" | "blocker" | "dependencies" | "governance">;
+
+export function isVerifiedClosed(item: Pick<GovernedDependency, "governance" | "blocker">): boolean {
   return item.governance?.state === "closed" && !item.blocker && !closureIssues(item.governance).length;
 }
-export function dependencyIssues(item: DevelopmentRegistryItem, items: DevelopmentRegistryItem[], chain: string[] = []): string[] {
+export function dependencyIssues(item: GovernedDependency, items: GovernedDependency[], chain: string[] = []): string[] {
   if (chain.includes(item.id)) return [`Cycle de dépendances : ${[...chain, item.id].join(" → ")}.`];
   const issues = item.blocker ? [item.blocker] : [];
   if (item.status === "BLOCKED" || item.governance?.state === "blocked") issues.push(`${item.id} est bloquée.`);

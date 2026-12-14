@@ -14,7 +14,7 @@ const deps: Parameters<typeof executeDailyPilotage>[0] = {
   authorize: async () => ({ identity: { principalId, appSessionId } }),
   registry: async () => ({ sha, plan: {
     diagnostics: { source: "structured", errors: [] },
-    registryItems: [{ id: "PLS-TEST", trackingId: "P2-001", status: "READY", priority: "P2", dependencies: [], blocker: "" }],
+    registryItems: [{ id: "PLS-TEST", status: "READY", priority: "P2", dependencies: [], blocker: "" }],
   } }),
 };
 
@@ -65,12 +65,40 @@ test("mission issue du registre serveur et priorité obtenue du registre", async
     assert.equal(command.title, undefined);
     assert.equal(command.priority, "P2");
     assert.deepEqual(params[6], { sha, items: {
-      "PLS-TEST": { status: "READY", dependencies: [], blocker: "" },
-      "P2-001": { status: "READY", dependencies: [], blocker: "" },
+      "PLS-TEST": { status: "READY", ready: true, canComplete: false },
     } });
     return { commandId, workspaceId, date, version: 2, operation: "select_task", taskId: command.taskId, confirmed: true };
   } }, date, { body: { commandId, workspaceVersion: 1, expectedDayVersion: 0, operation: "select_mission", reference: "PLS-TEST" } });
   assert.equal(result.status, 200);
+});
+
+test("une dépendance historique terminée sans preuve reste ouverte dans la projection SQL", async () => {
+  const registry = await deps.registry();
+  const base = registry.plan.registryItems[0];
+  registry.plan.registryItems = [
+    { ...base, dependencies: ["PLS-ARCHIVE"] },
+    { ...base, id: "PLS-ARCHIVE", status: "COMPLETED" },
+  ];
+  const result = await executeDailyPilotage({ ...deps, registry: async () => registry, query: async (_sql, params) => {
+    assert.deepEqual(params[6], { sha, items: {
+      "PLS-TEST": { status: "READY", ready: false, canComplete: false },
+      "PLS-ARCHIVE": { status: "COMPLETED", ready: true, canComplete: false },
+    } });
+    throw { code: "23514" };
+  } }, date, { body });
+  assert.equal(result.status, 422);
+});
+
+test("le report exige un accusé concordant avec la date cible et transmet les versions attendues", async () => {
+  const targetDate = "2026-12-08";
+  const carry = { operation: "carry", expectedDayVersion: 4, targetDate, expectedTargetVersion: 0 };
+  for (const acknowledgedTarget of [targetDate, date]) {
+    const result = await executeDailyPilotage({ ...deps, query: async (_sql, params) => {
+      assert.deepEqual(params[5], { ...carry, date });
+      return { workspaceId, commandId, version: 2, date, taskId: null, operation: "carry", targetDate: acknowledgedTarget, confirmed: true };
+    } }, date, { body: { ...carry, workspaceVersion: 1, commandId } });
+    assert.equal(result.status, acknowledgedTarget === targetDate ? 200 : 503);
+  }
 });
 
 test("conflit de versions, stockage absent et perte d’accusé distingués", async () => {
@@ -84,7 +112,7 @@ test("conflit de versions, stockage absent et perte d’accusé distingués", as
 test("affectation et transition transmettent la version d’occurrence sans la recalculer", async () => {
   const taskId = "10000000-0000-4000-8000-000000000005";
   for (const action of [
-    { operation: "assign", actor: "Nat", scopes: [{ kind: "file", path: "src/example.ts" }] },
+    { operation: "assign", actor: "Nat", feature: "pilotage", scopes: [{ kind: "file", path: "src/example.ts" }] },
     { operation: "transition", status: "blocked", reason: "Dépendance indisponible" },
   ]) {
     const request = { ...action, commandId, workspaceVersion: 8, expectedDayVersion: 4, expectedTaskVersion: 2, taskId };

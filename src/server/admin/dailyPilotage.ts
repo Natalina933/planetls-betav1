@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { MasterPlanView } from "../../app/dashboard/admin/(product-tech)/developpement/masterPlan";
+import { closureIssues, dependencyIssues } from "../../app/dashboard/admin/(product-tech)/developpement/taskGovernance.ts";
 
 const uuid = z.uuid();
 const version = z.int().positive();
@@ -11,19 +12,31 @@ const status = z.enum(["todo", "in_progress", "review", "completed", "blocked", 
 const scope = z.object({ kind: z.enum(["file", "directory"]), path: z.string().min(1).max(500) });
 const envelope = { commandId: uuid, workspaceVersion: version, expectedDayVersion: dayVersion };
 const occurrence = { taskId: uuid, expectedTaskVersion: version };
+const evidence = { ...envelope, ...occurrence, operation: z.literal("evidence"),
+  source: z.string().trim().min(1).max(500), observedAt: z.iso.datetime() };
 const input = z.discriminatedUnion("operation", [
   z.strictObject({ ...envelope, operation: z.literal("create_day") }),
   z.strictObject({ ...envelope, operation: z.literal("select_mission"), reference: z.string().min(1).max(200) }),
   z.strictObject({ ...envelope, operation: z.literal("add_personal"), title: z.string().trim().min(1).max(200), priority }),
-  z.strictObject({ ...envelope, ...occurrence, operation: z.literal("assign"), actor, scopes: z.array(scope).max(50) }),
+  z.strictObject({ ...envelope, ...occurrence, operation: z.literal("assign"), actor, scopes: z.array(scope).max(50),
+    feature: z.string().trim().min(1).max(200).optional() }),
   z.strictObject({ ...envelope, ...occurrence, operation: z.literal("transition"), status, reason: z.string().trim().max(500) }),
+  z.strictObject({ ...envelope, ...occurrence, operation: z.literal("update_task"), priority }),
+  z.strictObject({ ...envelope, ...occurrence, operation: z.literal("dependencies"), dependencies: z.array(uuid).max(50) }),
+  z.strictObject({ ...envelope, operation: z.literal("carry"), targetDate: z.iso.date(), expectedTargetVersion: dayVersion }),
+  z.strictObject({ ...envelope, operation: z.literal("prepare_summary") }),
+  z.strictObject({ ...envelope, operation: z.literal("validate_summary"), revision: version }),
+  z.discriminatedUnion("kind", [
+    z.strictObject({ ...evidence, kind: z.literal("test"), command: z.string().trim().min(1).max(500), result: z.enum(["pass", "fail", "not_run"]) }),
+    z.strictObject({ ...evidence, kind: z.literal("commit"), sha: z.string().regex(/^[0-9a-f]{40}$/) }),
+  ]),
 ]);
 
 const snapshot = z.object({
   date: z.iso.date(), timeZone: z.literal("Europe/Paris"), workspaceVersion: version, dayVersion,
   entries: z.array(z.object({
     task_id: uuid, version, status, daily_priority: priority, actor: actor.nullable(),
-    blocked_reason: z.string().nullable(), scopes: z.array(scope),
+    blocked_reason: z.string().nullable(), scopes: z.array(scope), feature: z.string().nullable().optional(),
     task: z.object({
       origin: z.enum(["master_plan", "personal", "brief"]),
       master_plan_ref: z.string().nullable(), local_title: z.string().nullable(),
@@ -33,7 +46,7 @@ const snapshot = z.object({
 
 const receipt = z.object({
   commandId: uuid, workspaceId: uuid, version, date: z.iso.date(),
-  operation: z.string(), taskId: uuid.nullable(), confirmed: z.literal(true),
+  operation: z.string(), taskId: uuid.nullable(), confirmed: z.literal(true), targetDate: z.iso.date().nullish(),
 });
 
 export type PilotageIdentity = { principalId: string; appSessionId: string };
@@ -42,7 +55,7 @@ type Registry = {
   sha: string;
   plan: {
     diagnostics: Pick<MasterPlanView["diagnostics"], "source" | "errors">;
-    registryItems: Pick<MasterPlanView["registryItems"][number], "id" | "trackingId" | "status" | "priority" | "dependencies" | "blocker">[];
+    registryItems: Pick<MasterPlanView["registryItems"][number], "id" | "status" | "priority" | "dependencies" | "blocker" | "governance">[];
   };
 };
 type Dependencies = {
@@ -102,9 +115,9 @@ export async function executeDailyPilotage(deps: Dependencies, date: string, req
   const registry = await deps.registry().catch(() => null);
   if (!registry || !/^[0-9a-f]{40}$/.test(registry.sha) || registry.plan.diagnostics.source !== "structured" ||
       registry.plan.diagnostics.errors.length) return failure(503, "REGISTRY_UNAVAILABLE");
-  const items = Object.fromEntries(registry.plan.registryItems.flatMap(item => {
-    const value = { status: item.status, dependencies: item.dependencies, blocker: item.blocker };
-    return [[item.id, value], [item.trackingId, value]];
+  const items = Object.fromEntries(registry.plan.registryItems.map(item => {
+    const ready = dependencyIssues(item, registry.plan.registryItems).length === 0;
+    return [item.id, { status: item.status, ready, canComplete: ready && closureIssues(item.governance).length === 0 }];
   }));
   let command: Record<string, unknown> = details;
   if (details.operation === "select_mission") {
@@ -122,6 +135,7 @@ export async function executeDailyPilotage(deps: Dependencies, date: string, req
     ));
     if (result.commandId !== commandId || result.workspaceId !== workspace.data || result.date !== date ||
         result.operation !== command.operation || result.taskId !== (command.taskId ?? null) ||
+        (result.targetDate ?? null) !== (command.targetDate ?? null) ||
         result.version !== workspaceVersion + 1) return failure(503, "OUTCOME_UNKNOWN");
     return { status: 200, body: result };
   } catch (error) {
