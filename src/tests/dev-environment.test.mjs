@@ -103,6 +103,20 @@ test("Cloud : neutralise la connexion rapide et tous les identifiants locaux hé
   assert.equal(local({ credentials: { PLS_LOCAL_OWNER_EMAIL: "owner@planetls.test" } }).PLS_LOCAL_OWNER_EMAIL, "owner@planetls.test");
 });
 
+test("Le pilote MFA staging requiert les deux options du fichier Cloud validé", () => {
+  const mfa = { PLANETLS_ADMIN_MFA: "staging-pilot", PLANETLS_ADMIN_MFA_REQUIRED: "true" };
+  const inherited = { ...mfa, planetls_staging_mfa_approved: "true" };
+  assert.equal(cloud({ inherited }).PLANETLS_STAGING_MFA_APPROVED, "false");
+  assert.equal(local({ credentials: mfa, inherited }).PLANETLS_STAGING_MFA_APPROVED, "false");
+  assert.equal(cloud({ credentials: { PLANETLS_ADMIN_MFA: "staging-pilot" } }).PLANETLS_STAGING_MFA_APPROVED, "false");
+  const env = cloud({ credentials: { ...mfa, WORKSPACE_QUICK_LOGIN_ENABLED: "true" }, inherited });
+  assert.equal(env.PLANETLS_STAGING_MFA_APPROVED, "true");
+  assert.equal(env.PLANETLS_ADMIN_MFA, mfa.PLANETLS_ADMIN_MFA);
+  assert.equal(env.PLANETLS_ADMIN_MFA_REQUIRED, "true");
+  assert.equal(env.WORKSPACE_QUICK_LOGIN_ENABLED, "true");
+  assert.equal(Object.hasOwn(env, "planetls_staging_mfa_approved"), false);
+});
+
 test("lanceurs refusés en production, sur Vercel et pour un port invalide", () => {
   assert.throws(() => local({ inherited: { NODE_ENV: "production" } }));
   assert.throws(() => cloud({ inherited: { VERCEL: "1" } }));

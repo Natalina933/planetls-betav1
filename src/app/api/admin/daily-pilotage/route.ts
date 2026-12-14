@@ -10,7 +10,7 @@ export async function GET(request: NextRequest) {
     async authorize() {
       const access = await requireAdminApiAccess(request);
       if (!access.ok) return { status: access.status };
-      if (getAdminMfaPolicy() !== "local-pilot") return { status: 503 };
+      if (["off", "unavailable"].includes(getAdminMfaPolicy())) return { status: 503 };
       const identity = readAdminMfaIdentity(await readAdminAppToken(request), access.auth.userId);
       return identity ? { identity } : { status: 403 };
     },

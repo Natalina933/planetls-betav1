@@ -5,30 +5,44 @@ import { asLooseSupabaseClient } from "@/app/api/_shared/untypedSupabase";
 import { createAdminMfaAuthorizer, createSupabaseMfaVerifier, type AdminMfaIdentity } from "./adminMfa";
 import { resolvePrincipalRights } from "./principalRights";
 import { getAdminMfaPolicy } from "./adminMfaPolicy";
+import cloudTarget from "../../../config/dev-cloud-target.json";
 
 export function getAdminMfaRuntime() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (getAdminMfaPolicy() !== "local-pilot" || process.env.NODE_ENV !== "development" ||
+  const policy = getAdminMfaPolicy();
+  const local = policy === "local-pilot" && process.env.PLANETLS_DEV_MODE === "local" &&
+    (url === "http://127.0.0.1:54321" || url === "http://localhost:54321");
+  const staging = policy === "staging-pilot" && process.env.PLANETLS_DEV_MODE === "cloud" &&
+    cloudTarget.status === "confirmed-development" &&
+    /^[a-z0-9]+$/.test(cloudTarget.developmentProjectRef) &&
+    cloudTarget.productionProjectRefs.length > 0 &&
+    !cloudTarget.productionProjectRefs.includes(cloudTarget.developmentProjectRef) &&
+    url === `https://${cloudTarget.developmentProjectRef}.supabase.co` &&
+    /^http:\/\/127\.0\.0\.1:\d+$/.test(process.env.AUTH_URL ?? "") &&
+    process.env.AUTH_URL === process.env.NEXTAUTH_URL;
+  if ((!local && !staging) || process.env.NODE_ENV !== "development" ||
       process.env.VERCEL || process.env.PLANETLS_DEV_LAUNCHER !== "approved-loopback" ||
-      process.env.PLANETLS_DEV_MODE !== "local" ||
-      (url !== "http://127.0.0.1:54321" && url !== "http://localhost:54321") ||
-      url !== process.env.PLANETLS_DEV_TARGET || url !== process.env.SUPABASE_URL || !anonKey || !serviceKey) {
-    throw new Error("Configuration MFA locale indisponible.");
+      !url || url !== process.env.PLANETLS_DEV_TARGET || url !== process.env.SUPABASE_URL || !anonKey || !serviceKey) {
+    throw new Error("Configuration MFA indisponible.");
   }
 
-  const loopbackFetch: typeof fetch = (input, init) => {
+  const targetFetch: typeof fetch = (input, init) => {
     const destination = input instanceof Request ? input.url : input;
-    if (new URL(destination).origin !== url) throw new Error("Destination MFA refusée.");
-    return fetch(input, { ...init, redirect: "error", signal: init?.signal ?? AbortSignal.timeout(8000) });
+    const target = new URL(destination);
+    if (target.origin !== url || target.username || target.password) throw new Error("Destination MFA refusée.");
+    const timeout = AbortSignal.timeout(8000);
+    const upstreamSignal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
+    return fetch(input, { ...init, cache: "no-store", redirect: "error",
+      signal: upstreamSignal ? AbortSignal.any([upstreamSignal, timeout]) : timeout });
   };
   const options = {
     auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
-    global: { fetch: loopbackFetch },
+    global: { fetch: targetFetch },
   };
   const db = asLooseSupabaseClient(createClient(url, serviceKey, options));
-  const verifyClaims = createSupabaseMfaVerifier(url, anonKey, loopbackFetch);
+  const verifyClaims = createSupabaseMfaVerifier(url, anonKey, targetFetch);
   const now = () => Math.floor(Date.now() / 1000);
 
   async function rpcFlag(name: string, args: Record<string, unknown>) {

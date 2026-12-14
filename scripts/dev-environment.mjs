@@ -73,10 +73,14 @@ export function buildDevEnvironment({ mode, config, review, credentials = {}, in
   const owned = new Set([...supabaseKeys,
     "PLANETLS_DEV_LAUNCHER", "PLANETLS_DEV_TARGET", "NODE_ENV", "PLANETLS_DEV_MODE", "NEXTAUTH_URL", "AUTH_URL", "NEXT_PUBLIC_SITE_URL",
     "AUTH_SECRET", "NEXTAUTH_SECRET", "WORKSPACE_QUICK_LOGIN_ENABLED", "LOCAL_E2E_MODE",
-    "TARGET_EMAIL", "ADMIN_EMAIL", "WORKSPACE_PASSWORD", "ADMIN_PASSWORD", "NEXT_DIST_DIR",
+    "TARGET_EMAIL", "ADMIN_EMAIL", "WORKSPACE_PASSWORD", "ADMIN_PASSWORD", "NEXT_DIST_DIR", "PLANETLS_STAGING_MFA_APPROVED",
     ...["LOCAL", "STAGING"].flatMap((scope) => ["OWNER", "CONCIERGE", "PROVIDER", "ADMIN"].flatMap((role) =>
       ["EMAIL", "PASSWORD"].map((field) => `PLS_${scope}_${role}_${field}`))),
   ]);
+  const stagingMfaRequested = mode === "cloud" && credentials.PLANETLS_ADMIN_MFA === "staging-pilot";
+  const cloudMfaRequired = mode === "cloud" && credentials.PLANETLS_ADMIN_MFA_REQUIRED === "true";
+  if (stagingMfaRequested) owned.add("PLANETLS_ADMIN_MFA");
+  if (cloudMfaRequired) owned.add("PLANETLS_ADMIN_MFA_REQUIRED");
   const preserved = Object.fromEntries(Object.entries(inherited).filter(([key]) => !owned.has(key.toUpperCase())));
   const env = { ...preserved, ...Object.fromEntries(supabaseKeys.map((key) => [key, config[key]])),
     NODE_ENV: "development", PLANETLS_DEV_MODE: mode,
@@ -86,7 +90,10 @@ export function buildDevEnvironment({ mode, config, review, credentials = {}, in
     WORKSPACE_QUICK_LOGIN_ENABLED: credentials.WORKSPACE_QUICK_LOGIN_ENABLED === "true" ? "true" : "false",
     LOCAL_E2E_MODE: "false", TARGET_EMAIL: "", ADMIN_EMAIL: "", WORKSPACE_PASSWORD: "", ADMIN_PASSWORD: "",
     NEXT_DIST_DIR: mode === "local" ? ".next-dev-local" : ".next-dev-cloud",
+    PLANETLS_STAGING_MFA_APPROVED: stagingMfaRequested && cloudMfaRequired ? "true" : "false",
   };
+  if (stagingMfaRequested) env.PLANETLS_ADMIN_MFA = "staging-pilot";
+  if (cloudMfaRequired) env.PLANETLS_ADMIN_MFA_REQUIRED = "true";
   for (const role of ["OWNER", "CONCIERGE", "PROVIDER", "ADMIN"]) {
     for (const field of ["EMAIL", "PASSWORD"]) {
       for (const scope of ["LOCAL", "STAGING"]) {

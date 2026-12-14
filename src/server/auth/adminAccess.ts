@@ -82,7 +82,7 @@ export async function resolveAdminSessionAccess() {
     if (!session?.user) return { ok: false, status: 401 } as const;
     const policy = getAdminMfaPolicy();
     if (policy === "unavailable") return { ok: false, status: 503 } as const;
-    if (policy === "local-pilot") {
+    if (policy !== "off") {
       const { headers } = await import("next/headers");
       const token = await readAdminAppToken({ headers: await headers() });
       const mfa = await checkMfa(token, checked.auth.userId);

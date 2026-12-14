@@ -29,6 +29,7 @@ type Options = {
   mfa?: "required" | "valid" | "unavailable";
   mfaRequired?: string;
   mfaMode?: string;
+  stagingMfaApproved?: string;
   realMixedContext?: boolean;
   linkedProfile?: Record<string, unknown>;
   limited?: boolean;
@@ -87,6 +88,7 @@ function fixture(options: Options = {}) {
     modules.set(file, exports);
     function requireModule(id: string): unknown {
       if (id === "server-only") return {};
+      if (id === "next/headers") return { headers: async () => new Headers() };
       if (id === "next/server") return { NextRequest, NextResponse, connection: async () => {
         if (options.connectionError) throw options.connectionError;
       } };
@@ -104,6 +106,9 @@ function fixture(options: Options = {}) {
       if (id === "@/server/admin/dailyPilotage") return execute("server/admin/dailyPilotage.ts");
       if (id === "@/server/admin/dailyPilotageRegistry") return { loadDailyPilotageRegistry: loadPayload };
       if (id.endsWith("/developpement/dailyPlanning")) return execute("app/dashboard/admin/(product-tech)/developpement/dailyPlanning.ts");
+      if (id.endsWith("/developpement/taskGovernance.ts") || id === "./taskGovernance.ts") {
+        return execute("app/dashboard/admin/(product-tech)/developpement/taskGovernance.ts");
+      }
       if (id === "node:crypto") return native(id);
       if (id === "./adminMfaRuntime" || id === "@/server/auth/adminMfaRuntime") return { getAdminMfaRuntime: () => ({ authorizer: {
         async check(identity: unknown) {
@@ -166,7 +171,8 @@ function fixture(options: Options = {}) {
     new Function("require", "exports", "process", "console", code)(requireModule, exports, {
       env: { NEXTAUTH_SECRET: SECRET, SUPABASE_URL: "http://127.0.0.1:54321", NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:54321", SUPABASE_SERVICE_ROLE_KEY: "synthetic-only",
         PLANETLS_ADMIN_MFA: options.mfaMode ?? (options.mfa ? "local-pilot" : undefined),
-        PLANETLS_ADMIN_MFA_REQUIRED: options.mfaRequired, AUTH_URL: "http://127.0.0.1:3100" },
+        PLANETLS_ADMIN_MFA_REQUIRED: options.mfaRequired, PLANETLS_STAGING_MFA_APPROVED: options.stagingMfaApproved,
+        AUTH_URL: "http://127.0.0.1:3100" },
       cwd: () => "synthetic-workspace",
     }, { error: (...args: unknown[]) => calls.logs.push(args), warn: (...args: unknown[]) => calls.logs.push(args) });
     return exports;
@@ -208,6 +214,7 @@ test("MFA obligatoire indisponible : refus en API et session serveur sans accès
   for (const options of [
     { mfaRequired: "true" },
     { mfaRequired: "true", mfaMode: "staging" },
+    { mfaRequired: "true", mfaMode: "staging-pilot" },
     { mfaRequired: "tru" },
   ]) {
     const f = fixture({ ...options, session: { user: { id: ID, role: "admin" } } });
@@ -218,6 +225,20 @@ test("MFA obligatoire indisponible : refus en API et session serveur sans accès
     assert.equal(response.headers.get("cache-control"), "no-store");
     assert.deepEqual(f.calls.business, []);
     assert.deepEqual(f.calls.mfa, []);
+  }
+});
+
+test("pilote staging : le même grant lié est obligatoire pour les pages et API Administration", async () => {
+  const token = { id: ID, planetlsSessionId: OTHER, planetlsSessionExpiresAt: Math.floor(Date.now() / 1000) + 60 };
+  for (const [mfa, status] of [["required", 403], ["unavailable", 503], ["valid", 200]] as const) {
+    const f = fixture({ mfa, mfaMode: "staging-pilot", mfaRequired: "true", stagingMfaApproved: "true", token,
+      session: { user: { id: ID, role: "admin" } } });
+    const access = await f.execute("server/auth/adminAccess.ts").resolveAdminSessionAccess();
+    assert.equal(access.ok ? 200 : access.status, status);
+    const response = await f.execute("app/api/admin/prompt-library/route.ts").GET(f.request());
+    assert.equal(response.status, status);
+    assert.deepEqual(f.calls.mfa, Array(2).fill({ principalId: ID, appSessionId: OTHER }));
+    if (status !== 200) assert.deepEqual(f.calls.business, []);
   }
 });
 
