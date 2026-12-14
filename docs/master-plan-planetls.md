@@ -1,5 +1,17 @@
 # Master Plan PlanetLS
 
+## SEC-MFA-01C-B4C — Préparation isolée — 14 décembre 2026
+
+**SEC-MFA-01C et S0 restent 🟠 Partiel — P0 Critique ; PILOTAGE-QUOTIDIEN-01B reste 🟠 Partiel. NO-GO bêta, installation staging et lancement B4C maintenus.**
+
+**Preuves manuelles rapportées par Nathalie, non rejouées ici.** Catalogue staging : structures MFA natives présentes, tables spécifiques PlanetLS absentes des relations inventoriées, schéma `pilotage_private` absent. Docker Desktop 4.102.0 / Engine 29.10.1, desktop-linux : capacité 7,24 Gio, 8 CPU. Windows 14,95 Gio : libre initialement 1,95 Gio, sans Docker/WSL 8,06 Gio, avec Docker seul 3,69 Gio. Douze conteneurs Supabase existants conservés, arrêtés, Restart=no, aucun actif au dernier contrôle. Storage/Vector redémarraient en boucle, cause non établie. Images Supabase PG17.6 disponibles ; PG17.11 représentatif à préparer. Disque précédemment mesuré : environ 724,6 Gio libres. Ces mesures ne remplacent pas un prévol récent.
+
+**✅ Préparation testée sur doubles.** [Harnais dédié](../scripts/sec-mfa-b4c/README.md) : plan sans exécution, empreinte SQL inchangé, prévol pur de mesures récentes, versions/images/ressources, projection stricte des preuves et réutilisation des contrôles G03 de ressources/nettoyage. Cinq tests ciblés PASS, zéro ignoré ; plan exécuté sans réseau/Docker. Node exige ici `--preserve-symlinks --preserve-symlinks-main` pour éviter EPERM sur le chemin parent. Inventaire SQL lecture seule et douze scénarios préparés pour base fraîche et copie existante représentative désidentifiée. Aucun SQL/Auth réel exécuté.
+
+**Limites, dépendances et prochaine action.** Une seule cible à la fois ; limites proposées DB/Auth/PostgREST/sondes : 2 048 Mio cumulés, réserve Docker 768 Mio, Windows libre >=3 584 Mio, disque >=16 Gio hors copie, deux CPU. Budget non éprouvé. Bootstrap Supabase 17.11/Auth compatible, images locales épinglées approuvées, copie représentative autorisée et restauration prouvée manquent. Collecte matérielle, transports SQL/Auth, assertions, barrières concurrentes et nettoyage réel restent à raccorder/revoir avant autorisation d'exécution. Aucun `--run` accepté. Réutiliser pour S0 versions/extensions, isolation, owners/ACL, reçus et restauration comparée sans ouvrir de chantier parallèle ni lire les archives.
+
+**Décision.** Démarrage local manuel uniquement ; Restart=no peut être remplacé lors d'une recréation : revérifier IDs/politiques sans réinitialiser ni relancer la pile. Les mentions historiques « runtime staging non acquis » sont remplacées par la préparation du commit 4bb326f8, sans preuve de qualification. Aucun statut/priorité déplacé ni idée métier ajoutée ; aucun code applicatif/SQL candidat modifié, conteneur touché, téléchargement, écriture distante, commit ou déploiement.
+
 ## PILOTAGE-QUOTIDIEN-01B — Reprise Cloud du 14 décembre 2026
 
 **🟠 Partiel — P2 Important. Activation staging bloquée.** PLS-DEV-014 reste 🟡 En cours — P1 Prioritaire. S0 et SEC-MFA-01C restent 🟠 Partiel — P0 Critique. **NO-GO bêta maintenu.**

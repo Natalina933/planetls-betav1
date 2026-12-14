@@ -1,5 +1,29 @@
 # Développer PlanetLS sur deux ordinateurs
 
+## Poste personnel — Supabase manuel et préparation B4C, 14 décembre 2026
+
+Mesures rapportées par Nathalie : Docker Desktop 4.102.0 / Engine 29.10.1 desktop-linux, 7,24 Gio et 8 CPU ; Windows 14,95 Gio,
+mémoire libre 1,95 Gio initialement, 8,06 Gio sans Docker/WSL, 3,69 Gio avec Docker seul. Douze conteneurs Supabase conservés,
+arrêtés avec Restart=no ; aucun actif au dernier contrôle. Storage/Vector avaient des boucles de redémarrage non diagnostiquées.
+Le démarrage du moteur Docker ne doit pas servir de commande de démarrage de Supabase. Conserver un démarrage manuel explicite
+de la pile lorsque nécessaire et autorisé. Une recréation par CLI/Compose peut rétablir les politiques de restart définies par l'outil :
+contrôler IDs/état/Restart après toute recréation future, sans `reset`, suppression de volume ni modification automatique des politiques.
+Ne pas recréer ou redémarrer les douze conteneurs pour B4C.
+
+Le [harnais B4C](../scripts/sec-mfa-b4c/README.md) prépare deux cibles indépendantes séquentielles, une fraîche puis une copie représentative
+désidentifiée autorisée. PG17.6 disponible ne remplace pas Supabase PG17.11 représentatif ; versions Auth/PostgREST et digests à approuver,
+aucun téléchargement automatique. Enveloppe proposée de 2 048 Mio plus réserve Docker 768 Mio ; Windows libre >=3 584 Mio,
+disque >=16 Gio hors copie, deux CPU. Mesurer à nouveau mémoire Windows et VM réellement disponible avant toute création.
+Plan et prévol uniquement, **NO-GO campagne** tant que bootstrap, transports/assertions/concurrence, restauration et autorisation manquent.
+
+```powershell
+node --preserve-symlinks --preserve-symlinks-main --test scripts/sec-mfa-b4c/check.test.mjs
+node --preserve-symlinks --preserve-symlinks-main scripts/sec-mfa-b4c/run.mjs --plan
+```
+
+Ces options Node évitent l'EPERM de résolution du chemin parent dans le sandbox observé ; elles n'élargissent pas les permissions.
+S0 et SEC-MFA-01C restent partiels P0, NO-GO staging/bêta maintenu. Aucune archive privée ni pile existante utilisée par la préparation.
+
 ## CLOUD-02 — Restaurer le fichier privé sur Windows
 
 Sur chaque poste, ouvrir le dossier PlanetLS dans VS Code, puis ouvrir un terminal PowerShell dans ce dossier. `git rev-parse --show-toplevel` doit indiquer la racine du dépôt et `git check-ignore -- .env.cloud.local` doit afficher `.env.cloud.local`. Si le fichier est absent, créer un fichier portant exactement ce nom dans l’explorateur de VS Code, au même niveau que `package.json`. Enregistrer en **UTF-8 sans BOM**.
