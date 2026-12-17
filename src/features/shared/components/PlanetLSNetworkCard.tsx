@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useId, useState } from "react";
+import { useId, useState } from "react";
 import { ArrowRight, UserRound } from "lucide-react";
 import styles from "./PlanetLSNetworkCard.module.scss";
 
@@ -45,10 +45,6 @@ type PlanetLSNetworkCardProps = {
 
 function ProfessionalAvatar({ src }: { src?: string | null }) {
   const [imageSrc, setImageSrc] = useState(src);
-
-  useEffect(() => {
-    setImageSrc(src);
-  }, [src]);
 
   return (
     <span className={styles.avatar} aria-hidden="true">
@@ -172,7 +168,7 @@ export function PlanetLSNetworkCard({
         ) : professional ? (
           <article className={styles.professional}>
             <div className={styles.professionalIdentity}>
-              <ProfessionalAvatar src={professional.avatarUrl} />
+              <ProfessionalAvatar key={professional.avatarUrl} src={professional.avatarUrl} />
               <div className={styles.identityText}>
                 <div className={styles.nameLine}>
                   <h3>{professional.displayName}</h3>

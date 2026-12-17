@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import ts from "typescript";
 import React from "react";
+import { HOUSING_EQUIPMENT_LABELS } from "../app/lib/housingEquipmentCatalog.ts";
+import { SERVICE_CATEGORY_ICON_PATHS } from "../app/lib/serviceCategoryIcon.ts";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readHousingAmenities, normalizeHousingRow, type HousingRow } from "../types/housing.ts";
 
@@ -17,6 +19,10 @@ const component = {} as { default: React.ComponentType<Record<string, unknown>> 
 const Placeholder = ({ children }: { children?: React.ReactNode }) => React.createElement("div", null, children);
 new Function("require", "exports", compile("../features/owner-dashboard/OwnerDashboardView.tsx"))((name: string) => {
   if (name === "react" || name === "react/jsx-runtime") return require(name);
+  if (name === "next/navigation") return { useRouter: () => ({}) };
+  if (name === "./CockpitInsights") return { useActivePartners: () => [], ActivePartners: Placeholder, InvoiceChart: Placeholder };
+  if (name === "@/app/lib/housingEquipmentCatalog") return { HOUSING_EQUIPMENT_LABELS };
+  if (name === "@/app/lib/serviceCategoryIcon") return { SERVICE_CATEGORY_ICON_PATHS };
   if (name === "@/types/housing") return { readHousingAmenities };
   if (name === "./ownerDashboardContent") return content;
   if (name.endsWith(".scss")) return { __esModule: true, default: {} };

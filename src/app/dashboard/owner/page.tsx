@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useCurrentUser } from "@/app/components/hooks/useCurrentUser";
 import { DashboardLoadingScreen } from "@/components/dashboard";
-import OwnerDashboardView from "@/features/owner-dashboard/OwnerDashboardView";
+import { OwnerCockpit } from "@/features/owner-dashboard/OwnerDashboardView";
 import { ownerDashboardContent as copy } from "@/features/owner-dashboard/ownerDashboardContent";
 import { getOwnerOnboardingProgress, getOwnerProfilePreferences } from "@/features/owner-preferences/profilePreferences";
 import OwnerPostSignupOnboarding from "./OwnerPostSignupOnboarding";
@@ -15,26 +15,27 @@ function getOnboardingDeferredKey(userId: string) {
 
 export default function OwnerDashboardPage() {
   const { user, loading, isAuthenticated } = useCurrentUser();
+  if (loading) return <DashboardLoadingScreen label={copy.loading} />;
+  if (!isAuthenticated || !user?.id) return null;
+  return <OwnerSession key={String(user.id)} user={user} isAuthenticated={isAuthenticated} />;
+}
+
+function OwnerSession({ user, isAuthenticated }: {
+  user: NonNullable<ReturnType<typeof useCurrentUser>["user"]>;
+  isAuthenticated: boolean;
+}) {
   const data = useOwnerDashboardData(isAuthenticated, { missionLimit: 24 });
-  const [onboardingOpen, setOnboardingOpen] = useState(false);
-
-  useEffect(() => {
-    if (!user?.id || user.onboarding_complete !== false) {
-      setOnboardingOpen(false);
-      return;
-    }
-
-    let deferred = false;
+  const [override, setOnboardingOpen] = useState<boolean | null>(null);
+  const [deferred] = useState(() => {
     try {
-      deferred = window.sessionStorage.getItem(getOnboardingDeferredKey(String(user.id))) === "true";
+      return window.sessionStorage.getItem(getOnboardingDeferredKey(String(user.id))) === "true";
     } catch {
-      deferred = false;
+      return false;
     }
-    setOnboardingOpen(!deferred);
-  }, [user?.id, user?.onboarding_complete]);
+  });
+  const onboardingOpen = override ?? (user.onboarding_complete === false && !deferred);
 
-  if (loading || (isAuthenticated && data.loading)) return <DashboardLoadingScreen label={copy.loading} />;
-  if (!isAuthenticated || !user) return null;
+  if (data.loading) return <DashboardLoadingScreen label={copy.loading} />;
   if (data.error) return <div role="alert"><p>{data.error}</p><button onClick={() => window.location.reload()}>{copy.retry}</button></div>;
 
   const ownerPreferences = getOwnerProfilePreferences(user.availability_hours);
@@ -57,7 +58,9 @@ export default function OwnerDashboardPage() {
   };
 
   return <>
-    <OwnerDashboardView
+    <OwnerCockpit
+      key={ownerPreferences.ownerOnboardingV1?.managementMode ?? "unknown"}
+      management={ownerPreferences.ownerOnboardingV1?.managementMode ?? "unknown"}
       data={data}
       name={user.firstName || user.username || "Propriétaire"}
       userId={String(user.id)}

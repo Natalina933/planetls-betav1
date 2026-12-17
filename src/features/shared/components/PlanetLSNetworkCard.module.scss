@@ -182,6 +182,9 @@
 
 .category {
   display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  align-content: start;
   gap: 8px;
   padding: 10px;
   border: 1px solid var(--pls-border);
@@ -245,9 +248,8 @@
 
 .featured {
   display: grid;
-  gap: 12px;
-  margin-top: 4px;
-  padding-top: 12px;
+  gap: 6px;
+  padding-top: 8px;
   border-top: 1px solid color-mix(in srgb, var(--pls-border) 82%, transparent);
 }
 
@@ -407,6 +409,12 @@
 }
 
 @media (max-width: 620px) {
+  .category {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    padding: 8px;
+  }
+
   .header {
     gap: 10px;
   }

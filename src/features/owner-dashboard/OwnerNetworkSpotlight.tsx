@@ -24,7 +24,7 @@ type ConciergeSearchPayload = {
 
 const content = {
   eyebrow: "LE RÉSEAU PLANETLS",
-  title: "Des professionnels près de vos logements",
+  title: "Trouvez un professionnel",
   description: "Conciergerie, ménage, linge ou maintenance : trouvez le bon partenaire selon vos besoins.",
   exploreLabel: "Explorer",
   exploreHref: "/dashboard/owner/concierges",
@@ -107,7 +107,7 @@ export function OwnerNetworkSpotlight({
           : null);
       } catch (loadError) {
         if (loadError instanceof Error && loadError.name === "AbortError") return;
-        setError(loadError instanceof Error ? loadError.message : "Impossible de charger les profils professionnels.");
+        setError("Profils indisponibles pour le moment. Réessayez depuis l’annuaire.");
       } finally {
         if (!controller.signal.aborted) setLoading(false);
       }
@@ -144,7 +144,7 @@ export function OwnerNetworkSpotlight({
       professional={professional}
       loading={loading}
       error={error}
-      emptyMessage="Aucun profil professionnel à présenter pour le moment."
+      emptyMessage="Aucun profil à afficher pour cette recherche."
       urgentMissions={formattedUrgentMissions}
     />
   );
