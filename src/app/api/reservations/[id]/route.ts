@@ -63,12 +63,65 @@ type ReservationTimelineItem = {
   metadata: Record<string, unknown>;
 };
 
-function canManageAsOwner(role: string) {
-  return role === "owner" || role === "owner_pro" || role === "admin" || role === "super_admin";
-}
-
 function canManageAsConcierge(role: string) {
   return role === "concierge" || role === "concierge_pro" || role === "admin" || role === "super_admin";
+}
+
+function publicMetadata(value: ReservationRow["metadata"]) {
+  const result: Record<string, string | number | boolean> = {};
+  if (!value) return result;
+  for (const key of [
+    "concierge_unavailable", "arrival_time_confirmed", "access_instructions_ready", "keys_available", "linen_ready",
+    "consumables_ready", "equipment_checked", "baby_bed_requested", "baby_bed_confirmed",
+    "extra_linen_requested", "extra_linen_confirmed", "late_checkout_requested",
+    "late_checkout_confirmed", "departure_instructions_ready", "deposit_reviewed",
+  ]) {
+    if (typeof value[key] === "boolean") result[key] = value[key];
+  }
+  for (const key of ["guest_count", "guest_adults", "guest_children", "guest_infants", "guest_pets", "messages_count"]) {
+    if (typeof value[key] === "number" && Number.isSafeInteger(value[key]) && value[key] >= 0) result[key] = value[key];
+  }
+  for (const key of ["guest_language", "booking_platform", "channel", "property_label", "shared_notes"]) {
+    if (typeof value[key] === "string") result[key] = value[key];
+  }
+  return result;
+}
+
+function canAccessOwnerNotes(row: ReservationRow, role: string, userId: string) {
+  return (role === "owner" || role === "owner_pro") && row.owner_profile_id === userId;
+}
+
+function canAccessConciergeNotes(row: ReservationRow, role: string, userId: string) {
+  return (role === "concierge" || role === "concierge_pro") && row.concierge_profile_id === userId;
+}
+
+function publicMission(row: StayMissionAssignmentRow) {
+  return {
+    id: row.id, reservation_id: row.reservation_id, status: row.status,
+    scheduled_start: row.scheduled_start, scheduled_end: row.scheduled_end,
+  };
+}
+
+function buildSafeReservation(row: ReservationRow, role: string, userId: string) {
+  const owner = canAccessOwnerNotes(row, role, userId);
+  const concierge = canAccessConciergeNotes(row, role, userId);
+  const admin = role === "admin" || role === "super_admin";
+  const safe: Record<string, unknown> = {};
+  const fields: (keyof ReservationRow)[] = [
+    "id", "contract_id", "owner_profile_id", "concierge_profile_id", "property_id", "source",
+    "external_reference", "channel", "traveler_first_name", "traveler_last_name", "traveler_phone",
+    "traveler_email", "guest_count", "adults_count", "children_count", "infants_count", "pets_count",
+    "check_in_at", "check_out_at", "arrival_time_window", "departure_time_window", "status",
+    "created_at", "updated_at", "acknowledged_at", "completed_at", "canceled_at",
+  ];
+  if (owner) fields.push("owner_notes");
+  if (concierge) fields.push("concierge_notes");
+  if (admin || row.created_by_profile_id === userId) fields.push("created_by_profile_id");
+  for (const key of fields) {
+    const value = row[key];
+    if (value === null || typeof value === "number" || typeof value === "string") safe[key] = value;
+  }
+  return { ...safe, metadata: publicMetadata(row.metadata) };
 }
 
 function isMissingWorkflowEventsSource(error: { code?: string; message?: string; details?: string } | null) {
@@ -76,20 +129,32 @@ function isMissingWorkflowEventsSource(error: { code?: string; message?: string;
   return MISSING_WORKFLOW_EVENTS_CODES.has(error?.code ?? "") || message.includes("workflow_events");
 }
 
+const workflowLabels = new Map([
+  ["reservation_created", "Réservation créée"],
+  ["reservation_acknowledged", "Séjour pris en charge"],
+  ["reservation_schedule_updated", "Horaires modifiés"],
+  ["reservation_updated", "Réservation mise à jour"],
+  ["reservation_status_updated", "Statut modifié"],
+  ["reservation_completed", "Séjour terminé"],
+  ["reservation_canceled", "Réservation annulée"],
+  ["reservation_concierge_unavailable", "Conciergerie indisponible"],
+]);
+
 function timelineEventFromWorkflow(row: WorkflowEventRow): ReservationTimelineItem {
+  const type = cleanString(row.event_type) ?? "";
   return {
     id: row.id,
     source: "workflow",
     created_at: row.created_at ?? null,
-    event_type: cleanString(row.event_type) ?? "workflow_event",
-    title: cleanString(row.title) ?? "Evenement reservation",
-    body: cleanString(row.body),
-    action_href: cleanString(row.action_href),
-    actor_profile_id: cleanString(row.actor_profile_id),
+    event_type: workflowLabels.has(type) ? type : "workflow_event",
+    title: workflowLabels.get(type) ?? "Événement du séjour",
+    body: null,
+    action_href: null,
+    actor_profile_id: null,
     mission_id: cleanString(row.mission_id),
-    quote_id: cleanString(row.quote_id),
-    service_request_id: cleanString(row.service_request_id),
-    metadata: isRecord(row.metadata) ? row.metadata : {},
+    quote_id: null,
+    service_request_id: null,
+    metadata: {},
   };
 }
 
@@ -105,7 +170,7 @@ function buildReservationSyntheticTimeline(reservation: ReservationRow): Reserva
       title: "Reservation creee",
       body: "Le sejour partage a ete enregistre dans la reservation canonique.",
       action_href: null,
-      actor_profile_id: cleanString(reservation.created_by_profile_id),
+      actor_profile_id: null,
       mission_id: null,
       quote_id: null,
       service_request_id: null,
@@ -418,7 +483,7 @@ async function loadReservationContext(id: string) {
   const [{ data: profiles }, { data: property }, { data: missions }, workflowEventsRes] = await Promise.all([
     dbAny
       .from("profiles")
-      .select("id,first_name,last_name,company_name,username,email")
+      .select("id,first_name,last_name,company_name")
       .in("id", [reservation.owner_profile_id, reservation.concierge_profile_id]),
     reservation.property_id
       ? dbAny.from("properties").select("id,name,city").eq("id", reservation.property_id).maybeSingle()
@@ -430,15 +495,18 @@ async function loadReservationContext(id: string) {
     })(),
     dbAny
       .from("workflow_events")
-      .select("id, actor_profile_id, reservation_id, mission_id, quote_id, service_request_id, event_type, title, body, action_href, metadata, created_at")
+      .select("id, reservation_id, mission_id, event_type, created_at")
       .eq("reservation_id", id)
       .order("created_at", { ascending: false })
       .limit(80),
   ]);
 
-  const profileMap = new Map<string, ProfileMini>(((profiles ?? []) as ProfileMini[]).map((item) => [item.id, item]));
+  const profileMap = new Map<string, ProfileMini>();
+  for (const { id, first_name, last_name, company_name } of (profiles ?? []) as ProfileMini[]) {
+    profileMap.set(id, { id, first_name, last_name, company_name });
+  }
   const propertyLabel = property ? cleanString((property as PropertyMini).name) : null;
-  const ownerName = profileDisplayName(profileMap.get(reservation.owner_profile_id), "Proprietaire");
+  const ownerName = profileDisplayName(profileMap.get(reservation.owner_profile_id), "Propriétaire");
   const workflowTimeline =
     !workflowEventsRes.error || isMissingWorkflowEventsSource(workflowEventsRes.error)
       ? ((workflowEventsRes.data ?? []) as WorkflowEventRow[]).map(timelineEventFromWorkflow)
@@ -447,7 +515,7 @@ async function loadReservationContext(id: string) {
   return {
     reservation,
     stay: reservationToTravelerStay({
-      reservation,
+      reservation: { ...reservation, metadata: publicMetadata(reservation.metadata) },
       ownerName,
       propertyLabel,
       missions: (missions ?? []) as TravelerStayMissionRow[],
@@ -459,6 +527,65 @@ async function loadReservationContext(id: string) {
     property_label: propertyLabel,
     timeline: dedupeTimeline([...workflowTimeline, ...buildReservationSyntheticTimeline(reservation)]),
     error: null,
+  };
+}
+
+function publicDetail(context: Awaited<ReturnType<typeof loadReservationContext>>, role: string, userId: string) {
+  const { reservation, stay, profiles } = context;
+  if (!reservation || !stay || !profiles) throw new Error("Contexte de réservation indisponible");
+  const traveler = stay.primaryTraveler;
+  return {
+    reservation: {
+      ...buildSafeReservation(reservation, role, userId),
+      owner_name: profiles.owner_name,
+      concierge_name: profiles.concierge_name,
+      property_label: context.property_label,
+    },
+    stay: {
+      id: stay.id,
+      reservationId: stay.reservationId,
+      propertyLabel: stay.propertyLabel,
+      ownerName: stay.ownerName,
+      channel: stay.channel,
+      status: stay.status,
+      guestCount: stay.guestCount,
+      adultCount: stay.adultCount,
+      childCount: stay.childCount,
+      petCount: stay.petCount,
+      checkIn: stay.checkIn,
+      checkOut: stay.checkOut,
+      arrivalTimeConfirmed: stay.arrivalTimeConfirmed,
+      estimatedArrivalTime: stay.estimatedArrivalTime,
+      accessInstructionsReady: stay.accessInstructionsReady,
+      keysAvailable: stay.keysAvailable,
+      cleaningDone: stay.cleaningDone,
+      qualityChecked: stay.qualityChecked,
+      linenReady: stay.linenReady,
+      consumablesReady: stay.consumablesReady,
+      equipmentChecked: stay.equipmentChecked,
+      babyBedRequested: stay.babyBedRequested,
+      babyBedConfirmed: stay.babyBedConfirmed,
+      extraLinenRequested: stay.extraLinenRequested,
+      extraLinenConfirmed: stay.extraLinenConfirmed,
+      lateCheckoutRequested: stay.lateCheckoutRequested,
+      lateCheckoutConfirmed: stay.lateCheckoutConfirmed,
+      departureInstructionsReady: stay.departureInstructionsReady,
+      depositReviewed: stay.depositReviewed,
+      messagesCount: stay.messagesCount,
+      historyCount: stay.historyCount,
+      updatedAt: stay.updatedAt,
+      primaryTraveler: traveler && {
+        displayName: traveler.displayName, email: traveler.email, phone: traveler.phone,
+        language: traveler.language,
+      },
+      missions: stay.missions?.map(({ id, status, step, scheduledStart, scheduledEnd }) => ({
+        id, status, scheduledStart, scheduledEnd,
+        step: step && ["checkin", "checkout", "cleaning", "linen", "control"].includes(step) ? step : null,
+        title: "Mission du séjour",
+      })),
+      incidents: stay.incidents?.map(({ id, status, priority }) => ({ id, status, priority, title: "Incident du séjour" })),
+    },
+    timeline: context.timeline ?? [],
   };
 }
 
@@ -486,15 +613,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       return NextResponse.json({ error: "Acces refuse" }, { status: 403 });
     }
 
-    return NextResponse.json({
-      reservation: {
-        ...context.reservation,
-        ...context.profiles,
-        property_label: context.property_label,
-      },
-      stay: context.stay,
-      timeline: context.timeline ?? [],
-    });
+    return NextResponse.json(publicDetail(context, role, userId));
   } catch (error) {
     console.error("[GET /api/reservations/[id]] ERROR:", error);
     return NextResponse.json({ error: "Erreur serveur" }, { status: 500 });
@@ -546,7 +665,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         if (!missionResult.ok) {
           return NextResponse.json(
             {
-              error: missionResult.error,
+              error: "Impossible de prendre en charge les missions.",
               take_over_status: "missions_failed",
               reservation_status: cleanString(reservation.status),
             },
@@ -614,7 +733,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
       if (hasOwnPatchField(patch, "access_instructions")) {
         const accessInstructions = cleanString(patch.access_instructions);
-        if ((accessInstructions ?? null) !== cleanString(reservation.access_instructions)) {
+        // Le formulaire renvoie une chaîne vide quand les consignes sont masquées.
+        if ((accessInstructions || patch.access_instructions === null) && (accessInstructions ?? null) !== cleanString(reservation.access_instructions)) {
           updatePayload.access_instructions = accessInstructions;
           changedFields.push("access_instructions");
         }
@@ -622,7 +742,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
       if (hasOwnPatchField(patch, "owner_notes")) {
         const nextOwnerNotes = cleanString(patch.owner_notes);
-        if (!canManageAsOwner(role)) return NextResponse.json({ error: "Notes proprietaire non autorisees." }, { status: 403 });
+        if (!canAccessOwnerNotes(reservation, role, userId)) return NextResponse.json({ error: "Notes proprietaire non autorisees." }, { status: 403 });
         if ((nextOwnerNotes ?? null) !== cleanString(reservation.owner_notes)) {
           updatePayload.owner_notes = nextOwnerNotes;
           changedFields.push("owner_notes");
@@ -631,7 +751,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
       if (hasOwnPatchField(patch, "concierge_notes")) {
         const nextConciergeNotes = cleanString(patch.concierge_notes);
-        if (!canManageAsConcierge(role)) return NextResponse.json({ error: "Notes conciergerie non autorisees." }, { status: 403 });
+        if (!canAccessConciergeNotes(reservation, role, userId)) return NextResponse.json({ error: "Notes conciergerie non autorisees." }, { status: 403 });
         if ((nextConciergeNotes ?? null) !== cleanString(reservation.concierge_notes)) {
           updatePayload.concierge_notes = nextConciergeNotes;
           changedFields.push("concierge_notes");
@@ -682,7 +802,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       return NextResponse.json(
         {
           error: "Mise a jour reservation impossible.",
-          missions: takeOverMissions ?? undefined,
+          missions: takeOverMissions?.map(publicMission),
           take_over_status: takeOverMissions ? "reservation_update_failed_after_missions" : undefined,
         },
         { status: 500 },
@@ -740,24 +860,25 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     }
 
     const context = await loadReservationContext(reservationId);
+    if (!context.reservation) return NextResponse.json({ error: "Relecture impossible." }, { status: 500 });
+    if (role !== "admin" && role !== "super_admin" &&
+        context.reservation.owner_profile_id !== userId && context.reservation.concierge_profile_id !== userId) {
+      return NextResponse.json({ error: "Accès refusé." }, { status: 403 });
+    }
     const responsePayload = {
-      reservation: context.reservation
-        ? {
-            ...context.reservation,
-            ...context.profiles,
-            property_label: context.property_label,
-          }
-        : data,
-      stay: context.stay ?? null,
-      timeline: context.timeline ?? [],
-      changed_fields: changedFields,
-      schedule_changes: scheduleChanges,
-      impacted_missions: impactedMissions,
+      ...publicDetail(context, role, userId),
+      changed_fields: changedFields.filter((field) => field !== "access_instructions" &&
+        (field !== "owner_notes" || canAccessOwnerNotes(reservation, role, userId)) &&
+        (field !== "concierge_notes" || canAccessConciergeNotes(reservation, role, userId))),
+      schedule_changes: scheduleChanges.map(({ field, previous, next, scope }) => ({ field, previous, next, scope })),
+      impacted_missions: impactedMissions.map((mission) => ({
+        ...publicMission(mission), step: mission.step, impact_reason: mission.impact_reason,
+      })),
       take_over:
         action === "take_over"
           ? {
               status: "complete",
-              missions: takeOverMissions ?? [],
+              missions: takeOverMissions?.map(publicMission) ?? [],
             }
           : undefined,
       cancellation:
@@ -773,7 +894,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
                 status: "partial",
                 error: "Le séjour est annulé mais la propagation aux missions a échoué.",
                 canceled_missions: cancellationPropagation?.canceled ?? [],
-                preserved_missions: cancellationPropagation?.preserved ?? [],
+                preserved_missions: cancellationPropagation?.preserved.map(({ id, status }) => ({ id, status })) ?? [],
                 reconciled_event_mission_ids: cancellationPropagation?.reconciledEvents ?? [],
               }
           : undefined,
