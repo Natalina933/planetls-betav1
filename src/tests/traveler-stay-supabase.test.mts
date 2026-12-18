@@ -42,6 +42,63 @@ test("maps reservation workflow metadata to traveler stay input", () => {
   assert.equal(stay.channel, "Direct");
 });
 
+test("priorise les colonnes numériques et conserve les bébés, zéros et inconnus", () => {
+  const exact = workflowToTravelerStay({
+    id: "reservation-exact",
+    reservation: {
+      guest_count: 5,
+      adults_count: 2,
+      children_count: 1,
+      infants_count: 2,
+    },
+  });
+  assert.equal(exact.guestCount, 5);
+  assert.equal(exact.adultCount, 2);
+  assert.equal(exact.childCount, 1);
+  assert.equal(exact.infantCount, 2);
+
+  const totalOnly = workflowToTravelerStay({
+    id: "reservation-total",
+    reservation: { guest_count: 4 },
+  });
+  assert.equal(totalOnly.guestCount, 4);
+  assert.equal(totalOnly.adultCount, null);
+  assert.equal(totalOnly.childCount, null);
+
+  const unknownInfants = workflowToTravelerStay({
+    id: "reservation-unknown",
+    reservation: { guest_count: 4, adults_count: 2, children_count: 1, infants_count: null },
+  });
+  assert.equal(unknownInfants.guestCount, 4);
+  assert.equal(unknownInfants.adultCount, 2);
+  assert.equal(unknownInfants.childCount, 1);
+  assert.equal(unknownInfants.infantCount, null);
+
+  const legacyPresence = workflowToTravelerStay({
+    id: "reservation-legacy",
+    missions: [{
+      id: "mission-legacy",
+      metadata: { guest_baby: true, guest_adults: 2, guest_children: 1 },
+    }],
+  });
+  assert.equal(legacyPresence.guestCount, null);
+  assert.equal(legacyPresence.infantCount, null);
+  assert.equal(legacyPresence.adultCount, 2);
+  assert.equal(legacyPresence.childCount, 1);
+
+  const numericPriority = workflowToTravelerStay({
+    id: "reservation-priority",
+    reservation: { guest_count: 5, adults_count: 2, children_count: 1, infants_count: 2 },
+    missions: [{
+      id: "mission-priority",
+      metadata: { guest_count: 99, guest_adults: 20, guest_children: 10, guest_infants: 5, guest_baby: false },
+    }],
+  });
+  assert.equal(numericPriority.guestCount, 5);
+  assert.equal(numericPriority.adultCount, 2);
+  assert.equal(numericPriority.childCount, 1);
+});
+
 test("detects standalone traveler missions and keeps operational fields", () => {
   const mission = {
     id: "mission-stay",
@@ -94,6 +151,22 @@ test("prefers canonical reservation_id over legacy workflow metadata when groupi
   assert.equal(stays.length, 1);
   assert.equal(stays[0]?.id, "reservation-7");
   assert.equal(stays[0]?.reservationId, "reservation-7");
+});
+
+test("une mission historique ne remplace ni les zéros ni les inconnues du séjour", () => {
+  const [stay] = workflowsAndMissionsToTravelerStays({
+    workflows: [{ id: "s", reservation: { guest_count: null, adults_count: 2, children_count: 0, infants_count: null } }],
+    missions: [{ id: "m", reservation_id: "s", metadata: {
+      guest_name: "Test", guest_count: 99, guest_adults: 3, guest_children: 4, guest_infants: 2, guest_baby: true,
+    } }],
+  });
+  assert.deepEqual([stay.guestCount, stay.adultCount, stay.childCount, stay.infantCount], [null, 2, 0, null]);
+  assert.equal(missionToTravelerStay({ id: "m", metadata: { guest_baby: true } }).infantCount, null);
+  const [legacy] = workflowsAndMissionsToTravelerStays({
+    workflows: [{ id: "old", reservation: {} }],
+    missions: [{ id: "m", reservation_id: "old", metadata: { guest_name: "Test", guest_count: 4, guest_infants: 0 } }],
+  });
+  assert.deepEqual([legacy.guestCount, legacy.infantCount], [4, 0]);
 });
 
 test("deduplicates workflow and standalone mission stays", () => {

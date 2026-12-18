@@ -24,6 +24,10 @@ export type TravelerStayReservationWorkflow = {
     guest_name?: unknown;
     check_in?: unknown;
     check_out?: unknown;
+    guest_count?: unknown;
+    adults_count?: unknown;
+    children_count?: unknown;
+    infants_count?: unknown;
   };
   missions?: TravelerStayMissionRow[];
 };
@@ -38,6 +42,20 @@ export function stringValue(value: unknown) {
 
 export function numberValue(value: unknown) {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function guestCountValue(value: unknown) {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+function workflowCount(
+  reservation: TravelerStayReservationWorkflow["reservation"],
+  reservationKey: "adults_count" | "children_count" | "infants_count",
+  metadata: Record<string, unknown>,
+  metadataKey: "guest_adults" | "guest_children" | "guest_infants",
+) {
+  const reservationValue = reservation?.[reservationKey];
+  return reservationValue !== undefined ? guestCountValue(reservationValue) : guestCountValue(metadata[metadataKey]);
 }
 
 export function boolValue(value: unknown) {
@@ -72,7 +90,9 @@ function missionToStayMission(mission: TravelerStayMissionRow): TravelerStayMiss
   };
 }
 
-export function workflowToTravelerStay(workflow: TravelerStayReservationWorkflow): TravelerStayInput {
+type StayWithInfants = TravelerStayInput & { infantCount?: number | null };
+
+export function workflowToTravelerStay(workflow: TravelerStayReservationWorkflow): StayWithInfants {
   const missions = workflow.missions ?? [];
   const firstMission = missions[0];
   const metadata = isRecord(firstMission?.metadata) ? firstMission.metadata : {};
@@ -80,10 +100,19 @@ export function workflowToTravelerStay(workflow: TravelerStayReservationWorkflow
   const resolvedReservationId = stringValue(reservation.id) ?? workflow.id;
   const checkIn = stringValue(reservation.check_in) ?? stringValue(metadata.check_in) ?? firstMission?.scheduled_start ?? null;
   const checkOut = stringValue(reservation.check_out) ?? stringValue(metadata.check_out) ?? missions.at(-1)?.scheduled_end ?? null;
+  const adultCount = workflowCount(reservation, "adults_count", metadata, "guest_adults");
+  const childCount = workflowCount(reservation, "children_count", metadata, "guest_children");
+  const infantCount = workflowCount(reservation, "infants_count", metadata, "guest_infants");
   const guestCount =
-    numberValue(metadata.guest_count) ??
-    numberValue(metadata.guests) ??
-    ((numberValue(metadata.guest_adults) ?? 0) + (numberValue(metadata.guest_children) ?? 0) || null);
+    reservation.guest_count !== undefined
+      ? guestCountValue(reservation.guest_count)
+      : metadata.guest_count !== undefined
+        ? guestCountValue(metadata.guest_count)
+        : metadata.guests !== undefined
+          ? guestCountValue(metadata.guests)
+          : adultCount !== null && childCount !== null && infantCount !== null
+            ? adultCount + childCount + infantCount
+            : null;
   const incidents = missions
     .filter((mission) => mission.priority === "urgent" || mission.metadata?.incident_open === true || mission.metadata?.issue_flag === "urgent")
     .map((mission) => ({
@@ -109,8 +138,9 @@ export function workflowToTravelerStay(workflow: TravelerStayReservationWorkflow
       notes: stringValue(metadata.traveler_operational_notes) ?? stringValue(metadata.guest_notes),
     },
     guestCount,
-    adultCount: numberValue(metadata.guest_adults),
-    childCount: numberValue(metadata.guest_children),
+    adultCount,
+    childCount,
+    infantCount,
     petCount: numberValue(metadata.guest_pets),
     checkIn,
     checkOut,
@@ -161,7 +191,7 @@ export function missionLooksLikeTravelerStay(mission: TravelerStayMissionRow) {
   );
 }
 
-export function missionToTravelerStay(mission: TravelerStayMissionRow): TravelerStayInput {
+export function missionToTravelerStay(mission: TravelerStayMissionRow): StayWithInfants {
   const metadata = isRecord(mission.metadata) ? mission.metadata : {};
   const resolvedReservationId =
     stringValue(mission.reservation_id) ?? stringValue(metadata.reservation_id) ?? stringValue(metadata.reservation_workflow_id);
@@ -179,9 +209,10 @@ export function missionToTravelerStay(mission: TravelerStayMissionRow): Traveler
       previousStays: numberValue(metadata.previous_stays),
       notes: stringValue(metadata.traveler_operational_notes),
     },
-    guestCount: numberValue(metadata.guest_count) ?? numberValue(metadata.guests),
-    adultCount: numberValue(metadata.guest_adults),
-    childCount: numberValue(metadata.guest_children),
+    guestCount: guestCountValue(metadata.guest_count === undefined ? metadata.guests : metadata.guest_count),
+    adultCount: guestCountValue(metadata.guest_adults),
+    childCount: guestCountValue(metadata.guest_children),
+    infantCount: guestCountValue(metadata.guest_infants),
     petCount: numberValue(metadata.guest_pets),
     checkIn: stringValue(metadata.check_in) ?? mission.scheduled_start,
     checkOut: stringValue(metadata.check_out) ?? mission.scheduled_end,
@@ -210,8 +241,8 @@ export function missionToTravelerStay(mission: TravelerStayMissionRow): Traveler
   };
 }
 
-export function mergeDuplicateTravelerStays(stays: TravelerStayInput[]) {
-  const byId = new Map<string, TravelerStayInput>();
+export function mergeDuplicateTravelerStays(stays: StayWithInfants[]) {
+  const byId = new Map<string, StayWithInfants>();
   for (const stay of stays) {
     const existing = byId.get(stay.id);
     if (!existing) {
@@ -221,6 +252,10 @@ export function mergeDuplicateTravelerStays(stays: TravelerStayInput[]) {
     byId.set(stay.id, {
       ...existing,
       ...stay,
+      guestCount: existing.guestCount ?? stay.guestCount,
+      adultCount: existing.adultCount ?? stay.adultCount,
+      childCount: existing.childCount ?? stay.childCount,
+      infantCount: existing.infantCount ?? stay.infantCount,
       missions: [...(existing.missions ?? []), ...(stay.missions ?? [])],
       incidents: [...(existing.incidents ?? []), ...(stay.incidents ?? [])],
       primaryTraveler: existing.primaryTraveler?.displayName !== "Voyageur à renseigner" ? existing.primaryTraveler : stay.primaryTraveler,
@@ -233,10 +268,22 @@ export function workflowsAndMissionsToTravelerStays(input: {
   workflows?: TravelerStayReservationWorkflow[];
   missions?: TravelerStayMissionRow[];
 }) {
-  return mergeDuplicateTravelerStays([
-    ...(input.workflows ?? []).map(workflowToTravelerStay),
+  const workflows = input.workflows ?? [];
+  const stays = mergeDuplicateTravelerStays([
+    ...workflows.map(workflowToTravelerStay),
     ...(input.missions ?? []).filter(missionLooksLikeTravelerStay).map(missionToTravelerStay),
   ]);
+  // Seule la présence de la colonne distingue un null canonique d'une ancienne donnée absente.
+  const byId = new Map(stays.map(stay => [stay.id, stay]));
+  for (const { id, reservation } of workflows) {
+    const stay = byId.get(stringValue(reservation?.id) ?? id);
+    if (!stay || !reservation) continue;
+    if (reservation.guest_count !== undefined) stay.guestCount = guestCountValue(reservation.guest_count);
+    if (reservation.adults_count !== undefined) stay.adultCount = guestCountValue(reservation.adults_count);
+    if (reservation.children_count !== undefined) stay.childCount = guestCountValue(reservation.children_count);
+    if (reservation.infants_count !== undefined) stay.infantCount = guestCountValue(reservation.infants_count);
+  }
+  return stays;
 }
 
 

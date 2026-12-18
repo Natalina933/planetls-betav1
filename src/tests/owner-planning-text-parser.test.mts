@@ -6,10 +6,14 @@ import {
   getParsedStayFormValues,
   isParsedStayReady,
   parsePlanningText,
+  refreshInferredAdults,
+  validateGuestCounts,
   validateStayDateRange,
 } from "../app/lib/planningTextParser.ts";
 
 const fallbackYear = 2026;
+const parseGuestLine = (line: string) =>
+  parsePlanningText(`Alice Martin\n10 juillet 2027 au 12 juillet 2027\n${line}`, fallbackYear)[0];
 
 test("texte vide ou composé uniquement d’en-têtes: aucune réservation détectée", () => {
   assert.deepEqual(parsePlanningText("", fallbackYear), []);
@@ -34,12 +38,17 @@ test("séjour simple: données détectées, bébé non mentionné inconnu, coord
     lastName: "Martin",
     phone: "+33 6 12 34 56 78",
     email: "alice@example.test",
+    guestCount: "",
+    guestCountStatus: "missing",
     adults: "2",
     adultsStatus: "explicit",
     children: "1",
     childrenStatus: "explicit",
+    infants: "",
+    infantsStatus: "missing",
     hasBaby: "",
     hasBabyStatus: "missing",
+    guestCountsIssue: null,
     arrivalDate: "2026-07-10",
     arrivalDateStatus: "proposed",
     departureDate: "2026-07-14",
@@ -226,26 +235,46 @@ test("la conversion vers le formulaire conserve les inconnues sans les remplacer
   const [stay] = parsePlanningText("Alice Martin\n10 au 12 juillet", fallbackYear);
 
   assert.deepEqual(getParsedStayFormValues(stay), {
+    guestCount: "",
+    guestCountStatus: "missing",
     adults: "",
+    adultsStatus: "missing",
     children: "",
+    childrenStatus: "missing",
+    infants: "",
+    infantsStatus: "missing",
     hasBaby: "",
+    hasBabyStatus: "missing",
+    guestCountsIssue: null,
     arrivalDate: "",
     departureDate: "",
   });
 
-  assert.deepEqual(getGuestCountPayload("", "", ""), {
+  assert.deepEqual(getGuestCountPayload({
+    guestCount: "",
+    adults: "",
+    children: "",
+    infants: "",
+    hasBaby: "",
+  }), {
+    guestCount: null,
     adultsCount: null,
     childrenCount: null,
-    babyPresence: null,
     infantsCount: null,
-    guestCount: null,
+    babyPresence: null,
   });
-  assert.deepEqual(getGuestCountPayload("2", "0", "no"), {
+  assert.deepEqual(getGuestCountPayload({
+    guestCount: "",
+    adults: "2",
+    children: "0",
+    infants: "0",
+    hasBaby: "no",
+  }), {
+    guestCount: 2,
     adultsCount: 2,
     childrenCount: 0,
-    babyPresence: false,
     infantsCount: 0,
-    guestCount: 2,
+    babyPresence: false,
   });
 });
 
@@ -483,4 +512,237 @@ test("DATE-15 : les dates proposées ou explicites restent isolées entre voyage
   );
   assert.doesNotMatch(stays[0].raw, /Bob|2028/);
   assert.doesNotMatch(stays[1].raw, /Alice|2026|2027/);
+});
+
+test("GUEST-01 : conserve 2 adultes, 1 enfant et 2 bébés, total calculé à 5", () => {
+  assert.equal(parseGuestLine("2 adultes+1 enfant+2 bébés").guestCount, "5");
+  const stay = parseGuestLine("2 adultes, 1 enfant et 2 bébés");
+
+  assert.deepEqual(
+    [stay.guestCount, stay.guestCountStatus, stay.adults, stay.children, stay.infants],
+    ["5", "inferred", "2", "1", "2"],
+  );
+  assert.deepEqual(getGuestCountPayload(stay), {
+    guestCount: 5,
+    adultsCount: 2,
+    childrenCount: 1,
+    infantsCount: 2,
+    babyPresence: true,
+  });
+});
+
+test("GUEST-02 : conserve le total explicite quand la répartition est inconnue", () => {
+  const stay = parseGuestLine("4 voyageurs");
+  assert.equal(stay.guestCount, "4");
+  assert.equal(stay.guestCountStatus, "explicit");
+  assert.deepEqual(getGuestCountPayload(stay), {
+    guestCount: 4,
+    adultsCount: null,
+    childrenCount: null,
+    infantsCount: null,
+    babyPresence: null,
+  });
+});
+
+test("GUEST-03 : déduit les adultes seulement depuis le total, les enfants et zéro bébé explicite", () => {
+  const stay = parseGuestLine("4 voyageurs dont 1 enfant, sans bébé");
+  assert.equal(stay.adults, "3");
+  assert.equal(stay.adultsStatus, "inferred");
+  assert.equal(stay.children, "1");
+  assert.equal(stay.infants, "0");
+  assert.equal(stay.guestCount, "4");
+  assert.equal(stay.guestCountsIssue, null);
+});
+
+test("GUEST-04 : deux adultes ne renseignent pas les enfants ni le nombre de bébés", () => {
+  const stay = parseGuestLine("2 adultes");
+  assert.equal(stay.guestCount, "");
+  assert.equal(stay.childrenStatus, "missing");
+  assert.equal(stay.infantsStatus, "missing");
+  assert.equal(getGuestCountPayload(stay).guestCount, null);
+});
+
+test("GUEST-05 : zéro enfant numérique est une valeur explicite", () => {
+  const stay = parseGuestLine("0 enfant");
+  assert.equal(stay.children, "0");
+  assert.equal(stay.childrenStatus, "explicit");
+});
+
+test("GUEST-06 : « aucun enfant » représente un zéro explicite", () => {
+  const stay = parseGuestLine("aucun enfant");
+  assert.equal(stay.children, "0");
+  assert.equal(stay.childrenStatus, "explicit");
+});
+
+test("GUEST-07 : « sans bébé » représente zéro bébé et non une valeur inconnue", () => {
+  const stay = parseGuestLine("sans bébé");
+  assert.equal(stay.infants, "0");
+  assert.equal(stay.infantsStatus, "explicit");
+  assert.equal(stay.hasBaby, "no");
+  assert.deepEqual(getGuestCountPayload(stay), {
+    guestCount: null,
+    adultsCount: null,
+    childrenCount: null,
+    infantsCount: 0,
+    babyPresence: false,
+  });
+});
+
+test("GUEST-08 : le nombre exact de bébés est conservé", () => {
+  const stay = parseGuestLine("2 bébés");
+  assert.equal(stay.infants, "2");
+  assert.equal(stay.infantsStatus, "explicit");
+  assert.equal(getGuestCountPayload(stay).infantsCount, 2);
+});
+
+test("GUEST-09 : un bébé mentionné sans quantité garde la présence et propose la quantité", () => {
+  const stay = parseGuestLine("bébé présent");
+  assert.equal(stay.hasBaby, "yes");
+  assert.equal(stay.hasBabyStatus, "explicit");
+  assert.equal(stay.infants, "");
+  assert.equal(stay.infantsStatus, "proposed");
+  assert.deepEqual(getGuestCountPayload(stay), {
+    guestCount: null,
+    adultsCount: null,
+    childrenCount: null,
+    infantsCount: null,
+    babyPresence: true,
+  });
+});
+
+test("GUEST-10 : un nombre adulte négatif est invalide et ne devient pas positif", () => {
+  const stay = parseGuestLine("-2 adultes");
+  assert.equal(stay.adults, "");
+  assert.equal(stay.adultsStatus, "invalid");
+  assert.equal(isParsedStayReady(stay), false);
+});
+
+test("GUEST-11 : une quantité adulte décimale avec virgule est invalide", () => {
+  const stay = parseGuestLine("1,5 adulte");
+  assert.equal(stay.adults, "");
+  assert.equal(stay.adultsStatus, "invalid");
+  assert.equal(isParsedStayReady(stay), false);
+});
+
+test("GUEST-12 : une quantité adulte décimale avec point est invalide", () => {
+  const stay = parseGuestLine("1.5 adulte");
+  assert.equal(stay.adults, "");
+  assert.equal(stay.adultsStatus, "invalid");
+  assert.equal(isParsedStayReady(stay), false);
+});
+
+test("GUEST-13 : absence de bébé et nombre positif de bébés sont contradictoires", () => {
+  const stay = parseGuestLine("sans bébé\n2 bébés");
+  assert.equal(stay.infantsStatus, "invalid");
+  assert.equal(stay.guestCountsIssue, "contradictory");
+  assert.equal(isParsedStayReady(stay), false);
+});
+
+test("GUEST-14 : un total inférieur au nombre d’enfants est contradictoire", () => {
+  const stay = parseGuestLine("3 voyageurs dont 4 enfants");
+  assert.equal(stay.guestCountsIssue, "contradictory");
+  assert.equal(isParsedStayReady(stay), false);
+});
+
+test("GUEST-15 : total et répartition complète incompatibles sont refusés", () => {
+  const stay = parseGuestLine("5 voyageurs\n2 adultes\n1 enfant\n1 bébé");
+  assert.equal(stay.guestCountsIssue, "contradictory");
+  assert.equal(isParsedStayReady(stay), false);
+});
+
+test("GUEST-16 : plusieurs valeurs différentes pour une catégorie demandent résolution", () => {
+  const stay = parseGuestLine("2 adultes\n3 adultes");
+  assert.equal(stay.adults, "");
+  assert.equal(stay.adultsStatus, "invalid");
+  assert.equal(stay.guestCountsIssue, "contradictory");
+  assert.equal(isParsedStayReady(stay), false);
+});
+
+test("GUEST-17 : aucune information voyageurs ne crée aucune quantité par défaut", () => {
+  const stay = parseGuestLine("");
+  assert.deepEqual(
+    [stay.guestCount, stay.adults, stay.children, stay.infants, stay.hasBaby],
+    ["", "", "", "", ""],
+  );
+  assert.deepEqual(getGuestCountPayload(stay), {
+    guestCount: null,
+    adultsCount: null,
+    childrenCount: null,
+    infantsCount: null,
+    babyPresence: null,
+  });
+  assert.equal(isParsedStayReady(stay), true);
+});
+
+test("GUEST-18 : les quantités de plusieurs réservations restent isolées", () => {
+  const stays = parsePlanningText([
+    "Alice Martin",
+    "10 juillet 2027 au 12 juillet 2027",
+    "2 adultes, 0 enfant et 2 bébés",
+    "Bob Durand",
+    "14 juillet 2027 au 16 juillet 2027",
+    "3 voyageurs",
+  ].join("\n"), fallbackYear);
+
+  assert.deepEqual(stays.map(({ guestCount, adults, infants }) => [guestCount, adults, infants]), [
+    ["4", "2", "2"],
+    ["3", "", ""],
+  ]);
+  assert.doesNotMatch(stays[0].raw, /Bob|3 voyageurs/);
+  assert.doesNotMatch(stays[1].raw, /Alice|2 adultes|2 bébés/);
+});
+
+test("GUEST-19 : les modifications de quantités recalculent le total et détectent un conflit", () => {
+  const stay = parseGuestLine("4 voyageurs, 1 enfant, sans bébé");
+  stay.children = "2";
+  refreshInferredAdults(stay);
+  assert.equal(stay.adults, "2");
+  stay.guestCount = "";
+  refreshInferredAdults(stay);
+  assert.equal(stay.adults, "");
+  assert.equal(stay.adultsStatus, "missing");
+  const input = { guestCount: "", adults: "2", children: "1", infants: "0", hasBaby: "no" };
+  assert.equal(validateGuestCounts(input).guestCount, 3);
+
+  const changed = { ...input, adults: "4" };
+  assert.equal(validateGuestCounts(changed).guestCount, 5);
+  assert.equal(validateGuestCounts({ ...changed, guestCount: "4" }).reason, "contradictory");
+});
+
+test("une présence connue impose une place sans fixer le nombre de bébés", () => {
+  const stay = parseGuestLine("2 voyageurs, 2 adultes, bébé présent");
+  assert.equal(stay.guestCountsIssue, "contradictory");
+  assert.equal(isParsedStayReady(stay), false);
+  assert.equal(stay.infants, "");
+  assert.throws(() => getGuestCountPayload(stay));
+});
+
+test("GUEST-20 : formulaire et payload conservent les quantités exactes, zéros et inconnues", () => {
+  const exact = parseGuestLine("5 voyageurs\n2 adultes\n1 enfant\n2 bébés");
+  const unknownSplit = parseGuestLine("4 voyageurs");
+  const exactForm = getParsedStayFormValues(exact);
+  const unknownForm = getParsedStayFormValues(unknownSplit);
+
+  assert.deepEqual(
+    [exactForm.guestCount, exactForm.adults, exactForm.children, exactForm.infants],
+    ["5", "2", "1", "2"],
+  );
+  assert.deepEqual(getGuestCountPayload(exactForm), {
+    guestCount: 5,
+    adultsCount: 2,
+    childrenCount: 1,
+    infantsCount: 2,
+    babyPresence: true,
+  });
+  assert.deepEqual(
+    [unknownForm.guestCount, unknownForm.adults, unknownForm.children, unknownForm.infants],
+    ["4", "", "", ""],
+  );
+  assert.deepEqual(getGuestCountPayload(unknownForm), {
+    guestCount: 4,
+    adultsCount: null,
+    childrenCount: null,
+    infantsCount: null,
+    babyPresence: null,
+  });
 });

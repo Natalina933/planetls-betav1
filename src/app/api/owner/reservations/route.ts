@@ -14,12 +14,13 @@ import { db } from "@/app/lib/dbServer";
 import { collectHousingReferenceIds, getHousingReferenceId, getListingLabel } from "@/app/lib/listingReferences";
 import { requireApiRole } from "@/server/auth/roleGuards";
 import { collaborationLifecycle } from "@/app/api/_shared/collaborationLifecycle";
+import { validateGuestCounts } from "@/app/lib/planningTextParser";
 
 const dbAny = asLooseSupabaseClient(db);
 
 const ownerListColumns = [
   "id", "owner_profile_id", "concierge_profile_id", "property_id", "external_reference", "channel",
-  "traveler_first_name", "traveler_last_name", "guest_count", "adults_count", "children_count",
+  "traveler_first_name", "traveler_last_name", "guest_count", "adults_count", "children_count", "infants_count",
   "check_in_at", "check_out_at", "status", "metadata",
 ].join(",");
 const ownerPlanningColumns = `${ownerListColumns},access_instructions,owner_notes,concierge_notes`;
@@ -51,6 +52,11 @@ function toIsoString(value: unknown) {
   if (typeof value !== "string" || !value.trim()) return null;
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+
+function countText(value: unknown) {
+  if (value == null) return "";
+  return typeof value === "number" || typeof value === "string" ? String(value) : "invalid";
 }
 
 function toPositiveInteger(value: unknown) {
@@ -185,6 +191,18 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "La date de départ doit être postérieure à la date d'arrivée." }, { status: 400 });
     }
 
+    // Un null canonique ne doit pas être remplacé par un ancien alias.
+    const counts = validateGuestCounts({
+      guestCount: countText(payload.guest_count),
+      adults: countText("adults_count" in payload ? payload.adults_count : payload.adults),
+      children: countText("children_count" in payload ? payload.children_count : payload.children),
+      infants: countText("infants_count" in payload ? payload.infants_count : payload.infants),
+      hasBaby: "",
+    });
+    if (!counts.valid) {
+      return NextResponse.json({ error: "Quantités de voyageurs invalides ou contradictoires." }, { status: 400 });
+    }
+
     const { data: collaboration, error: collaborationError } = await dbAny
       .from("housing_collaborations")
       .select("id,housing_id,owner_profile_id,concierge_profile_id,status,scope,ends_on")
@@ -228,10 +246,10 @@ export async function POST(req: NextRequest) {
       traveler_last_name: cleanString(payload.traveler_last_name ?? payload.last_name),
       traveler_phone: cleanString(payload.traveler_phone ?? payload.phone),
       traveler_email: cleanString(payload.traveler_email ?? payload.email),
-      guest_count: toPositiveInteger(payload.guest_count),
-      adults_count: toPositiveInteger(payload.adults_count ?? payload.adults),
-      children_count: toPositiveInteger(payload.children_count ?? payload.children),
-      infants_count: toPositiveInteger(payload.infants_count ?? payload.infants),
+      guest_count: counts.guestCount,
+      adults_count: counts.adultsCount,
+      children_count: counts.childrenCount,
+      infants_count: counts.infantsCount,
       pets_count: toPositiveInteger(payload.pets_count ?? payload.pets),
       check_in_at: checkInAt,
       check_out_at: checkOutAt,
@@ -244,6 +262,7 @@ export async function POST(req: NextRequest) {
       created_by_profile_id: userId,
       metadata: {
         ...metadata,
+        ...(counts.infantsCount !== null ? { guest_baby: counts.infantsCount > 0 } : {}),
         special_requests: Array.isArray(payload.special_requests) ? payload.special_requests : metadata.special_requests,
         collaboration_id: collaboration.id,
         housing_id: requestedHousingId,

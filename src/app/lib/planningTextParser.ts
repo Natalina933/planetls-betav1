@@ -7,12 +7,17 @@ export type ParsedStay = {
   lastName: string;
   phone: string;
   email: string;
+  guestCount: string;
+  guestCountStatus: ParsedValueStatus;
   adults: string;
   adultsStatus: ParsedValueStatus;
   children: string;
   childrenStatus: ParsedValueStatus;
+  infants: string;
+  infantsStatus: ParsedValueStatus;
   hasBaby: string;
   hasBabyStatus: ParsedValueStatus;
+  guestCountsIssue: "invalid" | "contradictory" | null;
   arrivalDate: string;
   arrivalDateStatus: ParsedValueStatus;
   departureDate: string;
@@ -186,64 +191,144 @@ function parseDateRange(
   };
 }
 
+type ParsedCount = {
+  value: string;
+  status: ParsedValueStatus;
+  contradictory: boolean;
+};
+
+function findCountMentions(block: string, unitPattern: string) {
+  const pattern = new RegExp(
+    `(?:^|[^\\d.,+-])([+-]?\\d+(?:[.,]\\d+)?)[ \\t]*(?:${unitPattern})(?=$|[ \\t]|[+,;:.!?)]|\\n)`,
+    "gi",
+  );
+  return Array.from(block.matchAll(pattern), (match) => match[1].replace(/^\+/, ""));
+}
+
+function parseCountCategory(
+  block: string,
+  unitPattern: string,
+  mentionPattern: RegExp,
+  zeroPattern?: RegExp,
+): ParsedCount {
+  const rawCounts = findCountMentions(block, unitPattern);
+  const values = rawCounts
+    .filter(isValidOptionalGuestCount)
+    .map(Number);
+  if (zeroPattern?.test(block)) values.push(0);
+
+  const contradictory = new Set(values).size > 1;
+  if (rawCounts.some((value) => !isValidOptionalGuestCount(value))) {
+    return { value: "", status: "invalid", contradictory };
+  }
+  if (contradictory) return { value: "", status: "invalid", contradictory: true };
+  if (values.length > 0) return { value: String(values[0]), status: "explicit", contradictory: false };
+  if (!mentionPattern.test(block)) return { value: "", status: "missing", contradictory: false };
+  if (/inconnu|inconnue|inconnus|inconnues/i.test(block)) {
+    return { value: "", status: "invalid", contradictory: false };
+  }
+  return { value: "", status: "proposed", contradictory: false };
+}
+
 function parseGuestCounts(
   block: string,
-): Pick<ParsedStay, "adults" | "adultsStatus" | "children" | "childrenStatus" | "hasBaby" | "hasBabyStatus"> {
-  const adultsMatch = block.match(/(\d+)\s*adult/i);
-  const childrenMatch = block.match(/(\d+)\s*enfant/i);
-  const adultMentioned = /adult/i.test(block);
-  const childrenMentioned = /enfant/i.test(block);
-  const babyMatch = block.match(/(?:(\d+)\s*)?b[ée]b[ée]/i);
-  const babyAbsence = /(?:\b(?:sans|aucun(?:e)?|pas\s+de)\s+b[ée]b[ée]|\b0\s*b[ée]b[ée])/i.test(block);
-  const totalMatch = block.match(/(\d+)\s*(?:personnes?|voyageurs?)/i);
+): Pick<
+  ParsedStay,
+  | "guestCount"
+  | "guestCountStatus"
+  | "adults"
+  | "adultsStatus"
+  | "children"
+  | "childrenStatus"
+  | "infants"
+  | "infantsStatus"
+  | "hasBaby"
+  | "hasBabyStatus"
+  | "guestCountsIssue"
+> {
+  const guestCount = parseCountCategory(block, "(?:personnes?|voyageurs?)", /(?:personnes?|voyageurs?)/i);
+  const adults = parseCountCategory(
+    block,
+    "adult(?:e|es)?",
+    /adult/i,
+    /(?:\bsans\s+adult(?:e|es)?|\baucun(?:e)?\s+adult(?:e|es)?|\bpas\s+d['’]?\s*adult(?:e|es)?)/i,
+  );
+  const children = parseCountCategory(
+    block,
+    "enfants?",
+    /enfant/i,
+    /(?:\bsans\s+enfants?|\baucun(?:e)?\s+enfants?|\bpas\s+d['’]?\s*enfants?)/i,
+  );
+  const infants = parseCountCategory(
+    block,
+    "b[ée]b[ée]s?",
+    /b[ée]b[ée]/i,
+    /(?:\bsans\s+b[ée]b[ée]s?|\baucun(?:e)?\s+b[ée]b[ée]s?|\bpas\s+de\s+b[ée]b[ée]s?)/i,
+  );
 
-  const numericAdults = adultsMatch ? Number(adultsMatch[1]) : null;
-  const numericChildren = childrenMatch ? Number(childrenMatch[1]) : null;
-  let adults = numericAdults !== null && Number.isSafeInteger(numericAdults) ? String(numericAdults) : "";
-  let adultsStatus: ParsedValueStatus = adultsMatch
-    ? Number.isSafeInteger(numericAdults)
-      ? "explicit"
-      : "invalid"
-    : adultMentioned
-      ? "invalid"
-      : "missing";
-  const children = numericChildren !== null && Number.isSafeInteger(numericChildren) ? String(numericChildren) : "";
-  const childrenStatus: ParsedValueStatus = childrenMatch
-    ? Number.isSafeInteger(numericChildren)
-      ? "explicit"
-      : "invalid"
-    : childrenMentioned
-      ? "invalid"
-      : "missing";
   let hasBaby = "";
   let hasBabyStatus: ParsedValueStatus = "missing";
-
-  if (babyAbsence) {
-    hasBaby = "no";
+  if (infants.status === "invalid") {
+    hasBabyStatus = "invalid";
+  } else if (infants.status === "explicit") {
+    hasBaby = Number(infants.value) > 0 ? "yes" : "no";
     hasBabyStatus = "explicit";
-  } else if (babyMatch) {
-    const babyCount = babyMatch[1] === undefined ? 1 : Number(babyMatch[1]);
-    hasBaby = babyCount === 0 ? "no" : "yes";
+  } else if (infants.status === "proposed") {
+    hasBaby = "yes";
     hasBabyStatus = "explicit";
   }
 
+  const statusIssue = [guestCount, adults, children, infants].some((count) => count.contradictory);
+  const validation = validateGuestCounts({
+    guestCount: guestCount.value,
+    adults: adults.value,
+    children: children.value,
+    infants: infants.value,
+    hasBaby,
+  });
+  const hasInvalidStatus = [guestCount, adults, children, infants].some((count) => count.status === "invalid");
+  const guestCountsIssue = statusIssue || validation.reason === "contradictory"
+    ? "contradictory"
+    : hasInvalidStatus || validation.reason === "invalid"
+      ? "invalid"
+      : null;
+
+  let guestCountValue = guestCount.value;
+  let guestCountStatus = guestCount.status;
+  if (!guestCountsIssue && guestCountStatus === "missing" && validation.valid && validation.guestCount !== null) {
+    guestCountValue = String(validation.guestCount);
+    guestCountStatus = "inferred";
+  }
+
+  let adultsValue = adults.value;
+  let adultsStatus = adults.status;
   if (
-    adultsStatus === "missing" &&
-    totalMatch &&
-    childrenStatus === "explicit" &&
-    hasBabyStatus === "explicit" &&
-    hasBaby === "no"
+    !guestCountsIssue && adultsStatus === "missing" &&
+    guestCount.value &&
+    children.status === "explicit" &&
+    infants.status === "explicit" &&
+    validation.valid
   ) {
-    const inferredAdults = Number(totalMatch[1]) - Number(children);
-    if (Number.isSafeInteger(inferredAdults) && inferredAdults >= 0) {
-      adults = String(inferredAdults);
+    const inferredAdults = validation.guestCount === null ? null : Number(guestCount.value) - Number(children.value) - Number(infants.value);
+    if (inferredAdults !== null && Number.isSafeInteger(inferredAdults) && inferredAdults >= 0) {
+      adultsValue = String(inferredAdults);
       adultsStatus = "inferred";
-    } else {
-      adultsStatus = "invalid";
     }
   }
 
-  return { adults, adultsStatus, children, childrenStatus, hasBaby, hasBabyStatus };
+  return {
+    guestCount: guestCountValue,
+    guestCountStatus,
+    adults: adultsValue,
+    adultsStatus,
+    children: children.value,
+    childrenStatus: children.status,
+    infants: infants.value,
+    infantsStatus: infants.status,
+    hasBaby,
+    hasBabyStatus,
+    guestCountsIssue,
+  };
 }
 
 function isPlanningIntro(line: string) {
@@ -293,17 +378,110 @@ function isConfirmed(status: ParsedValueStatus) {
 }
 
 export function isValidOptionalGuestCount(value: string) {
-  if (!value.trim()) return true;
-  const count = Number(value);
-  return Number.isSafeInteger(count) && count >= 0;
+  return /^\d+$/.test(value.trim()) && Number(value) <= 2_147_483_647;
+}
+
+export type GuestCountInput = {
+  guestCount: string;
+  adults: string;
+  children: string;
+  infants: string;
+  hasBaby: string;
+};
+
+export type GuestCountValidation = {
+  valid: boolean;
+  reason: "invalid" | "contradictory" | null;
+  guestCount: number | null;
+  adultsCount: number | null;
+  childrenCount: number | null;
+  infantsCount: number | null;
+  babyPresence: boolean | null;
+};
+
+function readGuestCount(value: string) {
+  if (!value.trim()) return { valid: true, count: null };
+  if (!isValidOptionalGuestCount(value)) return { valid: false, count: null };
+  return { valid: true, count: Number(value) };
+}
+
+export function validateGuestCounts(input: GuestCountInput): GuestCountValidation {
+  const total = readGuestCount(input.guestCount);
+  const adults = readGuestCount(input.adults);
+  const children = readGuestCount(input.children);
+  const infants = readGuestCount(input.infants);
+  const babyPresence =
+    input.hasBaby === "" ? null : input.hasBaby === "yes" ? true : input.hasBaby === "no" ? false : undefined;
+  const values = [total, adults, children, infants];
+  if (values.some((value) => !value.valid) || babyPresence === undefined) {
+    return {
+      valid: false,
+      reason: "invalid",
+      guestCount: null,
+      adultsCount: adults.count,
+      childrenCount: children.count,
+      infantsCount: infants.count,
+      babyPresence: null,
+    };
+  }
+
+  let resolvedBabyPresence = babyPresence;
+  let reason: GuestCountValidation["reason"] = null;
+  if (infants.count !== null) {
+    const countPresence = infants.count > 0;
+    if (resolvedBabyPresence !== null && resolvedBabyPresence !== countPresence) reason = "contradictory";
+    resolvedBabyPresence = countPresence;
+  }
+
+  const categoryCounts = [adults.count, children.count, infants.count];
+  const knownCategoryTotal = categoryCounts.reduce<number>((sum, count) => sum + (count ?? 0), 0);
+  const allCategoriesKnown = categoryCounts.every((count) => count !== null);
+  const minimum = knownCategoryTotal + (infants.count === null && resolvedBabyPresence === true ? 1 : 0);
+  if (minimum > 2_147_483_647) reason = "invalid";
+  if (
+    total.count !== null &&
+    (minimum > total.count || (allCategoriesKnown && knownCategoryTotal !== total.count))
+  ) {
+    reason = "contradictory";
+  }
+
+  return {
+    valid: reason === null,
+    reason,
+    guestCount: total.count ?? (allCategoriesKnown ? knownCategoryTotal : null),
+    adultsCount: adults.count,
+    childrenCount: children.count,
+    infantsCount: infants.count,
+    babyPresence: resolvedBabyPresence,
+  };
+}
+
+// Une correction de la répartition invalide la déduction précédente, jamais une saisie explicite.
+export function refreshInferredAdults(input: GuestCountInput & { adultsStatus: ParsedValueStatus }) {
+  if (input.adultsStatus !== "inferred") return;
+  const result = validateGuestCounts({ ...input, adults: "" });
+  if (result.valid && result.guestCount !== null && result.childrenCount !== null && result.infantsCount !== null) {
+    input.adults = String(result.guestCount - result.childrenCount - result.infantsCount);
+  } else {
+    input.adults = "";
+    input.adultsStatus = "missing";
+  }
 }
 
 export function getParsedStayFormValues(stay: ParsedStay) {
   const datesValid = validateStayDateRange(stay.arrivalDate, stay.departureDate).valid;
   return {
+    guestCount: isConfirmed(stay.guestCountStatus) ? stay.guestCount : "",
+    guestCountStatus: stay.guestCountStatus,
     adults: isConfirmed(stay.adultsStatus) ? stay.adults : "",
+    adultsStatus: stay.adultsStatus,
     children: isConfirmed(stay.childrenStatus) ? stay.children : "",
+    childrenStatus: stay.childrenStatus,
+    infants: isConfirmed(stay.infantsStatus) ? stay.infants : "",
+    infantsStatus: stay.infantsStatus,
     hasBaby: stay.hasBabyStatus === "explicit" ? stay.hasBaby : "",
+    hasBabyStatus: stay.hasBabyStatus,
+    guestCountsIssue: stay.guestCountsIssue,
     arrivalDate: datesValid && isConfirmed(stay.arrivalDateStatus) ? stay.arrivalDate : "",
     departureDate: datesValid && isConfirmed(stay.departureDateStatus) ? stay.departureDate : "",
   };
@@ -311,16 +489,25 @@ export function getParsedStayFormValues(stay: ParsedStay) {
 
 export function isParsedStayReady(stay: ParsedStay) {
   const datesValid = validateStayDateRange(stay.arrivalDate, stay.departureDate).valid;
+  const guestCounts = validateGuestCounts({
+    guestCount: stay.guestCount,
+    adults: stay.adults,
+    children: stay.children,
+    infants: stay.infants,
+    hasBaby: stay.hasBaby,
+  });
   return Boolean(
     stay.firstName.trim() &&
       datesValid &&
       isConfirmed(stay.arrivalDateStatus) &&
       isConfirmed(stay.departureDateStatus) &&
+      stay.guestCountStatus !== "invalid" &&
       stay.adultsStatus !== "invalid" &&
       stay.childrenStatus !== "invalid" &&
+      stay.infantsStatus !== "invalid" &&
       stay.hasBabyStatus !== "invalid" &&
-      isValidOptionalGuestCount(stay.adults) &&
-      isValidOptionalGuestCount(stay.children),
+      stay.guestCountsIssue === null &&
+      guestCounts.valid,
   );
 }
 
@@ -332,21 +519,22 @@ export function parseOptionalGuestCount(value: string) {
   return Number(value);
 }
 
-export function getGuestCountPayload(adults: string, children: string, hasBaby: string) {
-  const adultsCount = parseOptionalGuestCount(adults);
-  const childrenCount = parseOptionalGuestCount(children);
-  const babyPresence =
-    hasBaby === "" ? null : hasBaby === "yes" ? true : hasBaby === "no" ? false : undefined;
-  if (babyPresence === undefined) {
-    throw new Error("Choisissez Oui, Non ou Non renseigné pour la présence d’un bébé.");
+export function getGuestCountPayload(input: GuestCountInput) {
+  const validation = validateGuestCounts(input);
+  if (!validation.valid) {
+    throw new Error(
+      validation.reason === "contradictory"
+        ? "Les quantités de voyageurs sont contradictoires."
+        : "Les quantités de voyageurs doivent être des entiers positifs ou nuls.",
+    );
   }
-  const infantsCount = babyPresence === null ? null : babyPresence ? 1 : 0;
-  const guestCount =
-    adultsCount !== null && childrenCount !== null && infantsCount !== null
-      ? adultsCount + childrenCount + infantsCount
-      : null;
-
-  return { adultsCount, childrenCount, babyPresence, infantsCount, guestCount };
+  return {
+    guestCount: validation.guestCount,
+    adultsCount: validation.adultsCount,
+    childrenCount: validation.childrenCount,
+    infantsCount: validation.infantsCount,
+    babyPresence: validation.babyPresence,
+  };
 }
 
 export function parsePlanningText(value: string, suggestedYear = new Date().getFullYear()): ParsedStay[] {

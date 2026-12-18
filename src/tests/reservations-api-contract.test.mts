@@ -4,6 +4,9 @@ import test from "node:test";
 import ts from "typescript";
 import * as reservations from "../app/api/_shared/reservations.ts";
 import * as listingReferences from "../app/lib/listingReferences.ts";
+import * as parser from "../app/lib/planningTextParser.ts";
+import * as lifecycle from "../app/api/_shared/collaborationLifecycle.ts";
+import { isUuidLike } from "../app/dashboard/owner/missions/missionPartnerUtils.ts";
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 
@@ -11,9 +14,14 @@ test("owner list returns only permitted rows and list fields, including for admi
   const rows = ["owner-a", "owner-b"].map((owner) => ({
     id: owner, owner_profile_id: owner, concierge_profile_id: "concierge", property_id: null,
     traveler_first_name: "Alice", traveler_email: "private@example.test", traveler_phone: "0600000000",
+    guest_count: owner === "owner-a" ? 5 : null,
+    adults_count: owner === "owner-a" ? 2 : null,
+    children_count: owner === "owner-a" ? 1 : null,
+    infants_count: owner === "owner-a" ? 2 : null,
     owner_notes: "Brief de coordination", check_in_at: "2026-12-10", check_out_at: "2026-12-12",
     metadata: {
       housing_id: 42, requested_actions: ["checkin", { secret: "private" }],
+      guest_baby: true, guest_infants: 99,
       guest_email: "private@example.test", guest_phone: "0600000000",
       traveler_operational_notes: "private", guest_notes: "private", access_code: "private",
       internal_notes: "private", integration_payload: { secret: "private" },
@@ -46,6 +54,7 @@ test("owner list returns only permitted rows and list fields, including for admi
     "@/app/api/_shared/untypedSupabase": { asLooseSupabaseClient: (value: unknown) => value },
     "@/app/lib/dbServer": { db },
     "@/app/lib/listingReferences": listingReferences,
+    "@/app/lib/planningTextParser": parser,
     "@/app/api/_shared/collaborationLifecycle": {},
     "./apiAuth": { getApiAuthContext: async () => identity },
   };
@@ -84,7 +93,9 @@ test("owner list returns only permitted rows and list fields, including for admi
     const items = JSON.parse(body).reservations;
     assert.deepEqual(items.map((row: { id: string }) => row.id), ids);
     assert.equal("owner_notes" in items[0], false);
-    assert.deepEqual(items[0].metadata, { housing_id: 42, requested_actions: ["checkin"] });
+    assert.equal(items[0].infants_count, ids[0] === "owner-a" ? 2 : null);
+    assert.deepEqual(items[0].metadata, { housing_id: 42, guest_baby: true, requested_actions: ["checkin"] });
+    assert.equal("guest_infants" in items[0].metadata, false);
   }
 
   identity = { role: "owner", userId: "owner-a" };
@@ -92,7 +103,82 @@ test("owner list returns only permitted rows and list fields, including for admi
   const { reservations: items } = await planning.json();
   assert.deepEqual(items.map((row: { id: string }) => row.id), ["owner-a"]);
   assert.equal(items[0].owner_notes, "Brief de coordination");
+  assert.equal(items[0].infants_count, 2);
   assert.doesNotMatch(JSON.stringify(items), /private|0600000000/);
+});
+
+test("formulaire propriétaire → payload → POST : quantités conservées et refus avant écriture", async () => {
+  // Exécuter les fonctions pures du composant sans monter React ni charger les services du navigateur.
+  const view = ts.createSourceFile("view.tsx", read("../app/dashboard/owner/_shared/OwnerReservationsView.tsx"),
+    ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const functions = ["buildDateTime", "cleanString", "uniqueStrings", "parsedStayToForm",
+    "buildReservationPayload", "reconcileTravelerFormCounts"];
+  const source = view.statements.filter(node =>
+    (ts.isFunctionDeclaration(node) && functions.includes(node.name?.text ?? "")) ||
+    (ts.isVariableStatement(node) && node.declarationList.declarations[0].name.getText(view) === "initialForm")
+  ).map(node => node.getText(view)).join("\n");
+  const deps = { ...parser, isUuidLike, getCanonicalListingId: listingReferences.getCanonicalListingId };
+  const ui = new Function(...Object.keys(deps), ts.transpileModule(source, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022 },
+  }).outputText + "return { initialForm, parsedStayToForm, buildReservationPayload, reconcileTravelerFormCounts };")(...Object.values(deps));
+  const concierge = "00000000-0000-4000-8000-000000000001";
+  const form = { ...ui.initialForm, propertyId: "42", collaborationId: "link", conciergeProfileId: concierge };
+  const inserted: Record<string, unknown>[] = [];
+  const db = { from(table: string) {
+    return {
+      select() { return this; }, eq() { return this; }, limit() { return this; },
+      maybeSingle() { return { data: table === "housing_collaborations" ? {
+        id: "link", housing_id: 42, owner_profile_id: "owner", concierge_profile_id: concierge, status: "active",
+      } : null }; },
+      insert(row: Record<string, unknown>) { assert.equal(table, "reservations"); inserted.push(row); return this; },
+      single() { return { data: { id: "r", ...inserted.at(-1) } }; },
+    };
+  } };
+  const modules: Record<string, unknown> = {
+    "next/server": { NextResponse: { json: Response.json } },
+    "@/app/api/_shared/reservations": reservations,
+    "@/app/api/_shared/workflowEvents": { recordWorkflowEvent: async () => {} },
+    "@/app/api/_shared/untypedSupabase": { asLooseSupabaseClient: () => db },
+    "@/app/api/_shared/collaborationLifecycle": lifecycle,
+    "@/app/lib/dbServer": { db },
+    "@/app/lib/listingReferences": listingReferences,
+    "@/app/lib/planningTextParser": parser,
+    "@/server/auth/roleGuards": { requireApiRole: async () => ({ ok: true, auth: { userId: "owner" } }) },
+  };
+  const handlers: Record<string, (req: Request) => Promise<Response>> = {};
+  const route = ts.transpileModule(read("../app/api/owner/reservations/route.ts"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  });
+  new Function("exports", "require", route.outputText)(handlers, (id: string) => modules[id]);
+  const post = (body: object) => handlers.POST(new Request("http://localhost/api/owner/reservations", {
+    method: "POST", body: JSON.stringify(body),
+  }));
+  const keys = ["guest_count", "adults_count", "children_count", "infants_count"];
+  for (const [line, expected] of [
+    ["2 adultes, 1 enfant, 2 bébés", [5, 2, 1, 2]],
+    ["4 voyageurs", [4, null, null, null]],
+    ["2 adultes, aucun enfant", [null, 2, 0, null]],
+    ["bébé présent", [null, null, null, null]],
+  ] as const) {
+    const raw = "Alice Martin\n10 juillet 2027 au 12 juillet 2027\n" + line;
+    const [stay] = parser.parsePlanningText(raw);
+    assert.ok(parser.isParsedStayReady(stay));
+    const payload = ui.buildReservationPayload(ui.parsedStayToForm(stay, form));
+    assert.equal(payload.owner_notes, raw);
+    assert.deepEqual(keys.map(key => payload[key]), expected);
+    assert.equal((await post(payload)).status, 201);
+    assert.deepEqual(keys.map(key => inserted.at(-1)?.[key]), expected);
+  }
+  const manual = ui.reconcileTravelerFormCounts({ ...form, arrivalDate: "2027-07-10", departureDate: "2027-07-12",
+    adults: "2", children: "1", infants: "0" }, true);
+  const payload = ui.buildReservationPayload(manual);
+  assert.deepEqual(keys.map(key => payload[key]), [3, 2, 1, 0]);
+  assert.equal((await post(payload)).status, 201);
+  assert.equal(inserted.at(-1)?.infants_count, 0);
+  for (const value of [-1, "1,5", 1.5, 2147483648, 4, false]) {
+    assert.equal((await post({ ...payload, children_count: value })).status, 400);
+  }
+  assert.equal(inserted.length, 5);
 });
 
 test("owner reservations API exposes list and create on the canonical table", () => {

@@ -28,6 +28,8 @@ import {
   isParsedStayReady,
   isValidOptionalGuestCount,
   parsePlanningText,
+  refreshInferredAdults,
+  validateGuestCounts,
   validateStayDateRange,
   type ParsedStay,
   type ParsedValueStatus,
@@ -132,6 +134,7 @@ type OwnerReservationApiRow = {
   guest_count?: number | null;
   adults_count?: number | null;
   children_count?: number | null;
+  infants_count?: number | null;
   check_in_at?: string | null;
   check_out_at?: string | null;
   channel?: string | null;
@@ -178,9 +181,17 @@ type TravelerMissionForm = {
   lastName: string;
   phone: string;
   email: string;
+  guestCount: string;
+  guestCountStatus: ParsedValueStatus;
   adults: string;
+  adultsStatus: ParsedValueStatus;
   children: string;
+  childrenStatus: ParsedValueStatus;
+  infants: string;
+  infantsStatus: ParsedValueStatus;
   hasBaby: string;
+  hasBabyStatus: ParsedValueStatus;
+  guestCountsIssue: "invalid" | "contradictory" | null;
   language: string;
   arrivalDate: string;
   departureDate: string;
@@ -208,8 +219,10 @@ type ParsedStayInputKey =
   | "lastName"
   | "phone"
   | "email"
+  | "guestCount"
   | "adults"
   | "children"
+  | "infants"
   | "hasBaby"
   | "arrivalDate"
   | "departureDate"
@@ -266,9 +279,17 @@ const initialForm: TravelerMissionForm = {
   lastName: "",
   phone: "",
   email: "",
-  adults: "2",
-  children: "0",
-  hasBaby: "no",
+  guestCount: "",
+  guestCountStatus: "missing",
+  adults: "",
+  adultsStatus: "missing",
+  children: "",
+  childrenStatus: "missing",
+  infants: "",
+  infantsStatus: "missing",
+  hasBaby: "",
+  hasBabyStatus: "missing",
+  guestCountsIssue: null,
   language: "fr",
   arrivalDate: "",
   departureDate: "",
@@ -388,12 +409,28 @@ function getMissionHousingId(mission: MissionRow) {
   );
 }
 
+function getWholeGuestCount(value: unknown) {
+  if (typeof value === "number") return Number.isSafeInteger(value) && value >= 0 ? value : null;
+  if (typeof value === "string" && /^\d+$/.test(value.trim())) {
+    const count = Number(value);
+    return Number.isSafeInteger(count) ? count : null;
+  }
+  return null;
+}
+
+function getReservationGuestCount(primary: number | null | undefined, metadataValue: unknown) {
+  return primary !== undefined ? getWholeGuestCount(primary) : getWholeGuestCount(metadataValue);
+}
+
 function getGuestCount(mission: MissionRow) {
-  const adults = Number(mission.metadata?.guest_adults ?? 0);
-  const children = Number(mission.metadata?.guest_children ?? 0);
-  const baby = mission.metadata?.guest_baby === true ? 1 : 0;
-  const total = adults + children + baby;
-  return total > 0 ? total : "-";
+  const guestCount = getWholeGuestCount(mission.metadata?.guest_count);
+  if (guestCount !== null) return guestCount;
+  const adults = getWholeGuestCount(mission.metadata?.guest_adults);
+  const children = getWholeGuestCount(mission.metadata?.guest_children);
+  const infants = getWholeGuestCount(mission.metadata?.guest_infants);
+  return adults !== null && children !== null && infants !== null
+    ? adults + children + infants
+    : "Non renseigné";
 }
 
 function getTravelerName(mission: MissionRow) {
@@ -849,6 +886,12 @@ function reservationToMissionRow(reservation: OwnerReservationApiRow): MissionRo
   const lastName = cleanString(reservation.traveler_last_name);
   const travelerName = [firstName, lastName].filter(Boolean).join(" ").trim();
   const normalizedStatus = mapReservationStatusToMissionStatus(reservation.status);
+  const guestCount = getReservationGuestCount(reservation.guest_count, metadata.guest_count);
+  const adultsCount = getReservationGuestCount(reservation.adults_count, metadata.guest_adults);
+  const childrenCount = getReservationGuestCount(reservation.children_count, metadata.guest_children);
+  const infantsCount = getReservationGuestCount(reservation.infants_count, metadata.guest_infants);
+  const babyPresence =
+    infantsCount !== null ? infantsCount > 0 : typeof metadata.guest_baby === "boolean" ? metadata.guest_baby : null;
   const normalizedMetadata: Record<string, unknown> = {
     ...metadata,
     mission_kind: "traveler_stay",
@@ -862,14 +905,11 @@ function reservationToMissionRow(reservation: OwnerReservationApiRow): MissionRo
     guest_last_name: lastName,
     guest_phone: cleanString(reservation.traveler_phone) || cleanString(metadata.guest_phone),
     guest_email: cleanString(reservation.traveler_email) || cleanString(metadata.guest_email),
-    guest_adults:
-      typeof reservation.adults_count === "number"
-        ? reservation.adults_count
-        : Number(metadata.guest_adults ?? reservation.guest_count ?? 0),
-    guest_children:
-      typeof reservation.children_count === "number"
-        ? reservation.children_count
-        : Number(metadata.guest_children ?? 0),
+    guest_count: guestCount,
+    guest_adults: adultsCount,
+    guest_children: childrenCount,
+    guest_infants: infantsCount,
+    guest_baby: babyPresence,
     booking_platform: cleanString(reservation.channel) || cleanString(metadata.booking_platform) || cleanString(metadata.channel),
     check_in: reservation.check_in_at ?? cleanString(metadata.check_in),
     check_out: reservation.check_out_at ?? cleanString(metadata.check_out),
@@ -909,7 +949,13 @@ function buildReservationPayload(form: TravelerMissionForm, context?: MissionOpe
   const requestedActions = uniqueStrings([...form.actions, ...(context?.actionValues ?? [])]);
   const internalNotes = [form.internalNotes.trim(), context?.housingInternalNotes ?? ""].filter(Boolean).join("\n\n");
   const selectedHousing = context?.housing;
-  const guestCounts = getGuestCountPayload(form.adults, form.children, form.hasBaby);
+  const guestCounts = getGuestCountPayload({
+    guestCount: form.guestCount,
+    adults: form.adults,
+    children: form.children,
+    infants: form.infants,
+    hasBaby: form.hasBaby,
+  });
   const propertyLabel =
     cleanString(selectedHousing?.nom_logement) ||
     cleanString(selectedHousing?.ville) ||
@@ -950,6 +996,7 @@ function buildReservationPayload(form: TravelerMissionForm, context?: MissionOpe
       guest_email: form.email.trim(),
       guest_adults: guestCounts.adultsCount,
       guest_children: guestCounts.childrenCount,
+      guest_infants: guestCounts.infantsCount,
       guest_baby: guestCounts.babyPresence,
       guest_language: form.language,
       arrival_date: form.arrivalDate,
@@ -1016,8 +1063,93 @@ function getParsedValueStatusLabel(status: ParsedValueStatus) {
     case "proposed":
       return "À confirmer";
     case "invalid":
-      return "Invalide";
+      return "Valeur invalide";
   }
+}
+
+function getGuestCountValidationMessage(reason: "invalid" | "contradictory") {
+  return reason === "contradictory"
+    ? "Informations contradictoires pour les quantités de voyageurs."
+    : "Valeur invalide pour les quantités de voyageurs.";
+}
+
+function getParsedStayGuestCountMessage(stay: ParsedStay) {
+  if (stay.guestCountsIssue) return getGuestCountValidationMessage(stay.guestCountsIssue);
+  if ([stay.guestCountStatus, stay.adultsStatus, stay.childrenStatus, stay.infantsStatus, stay.hasBabyStatus].includes("invalid")) {
+    return getGuestCountValidationMessage("invalid");
+  }
+  const validation = validateGuestCounts({
+    guestCount: stay.guestCount,
+    adults: stay.adults,
+    children: stay.children,
+    infants: stay.infants,
+    hasBaby: stay.hasBaby,
+  });
+  return validation.reason ? getGuestCountValidationMessage(validation.reason) : null;
+}
+
+function reconcileParsedGuestCount(stay: ParsedStay): ParsedStay {
+  if (stay.guestCountStatus !== "missing" && stay.guestCountStatus !== "inferred") return stay;
+  const withoutDerivedTotal = { ...stay, guestCount: "", guestCountStatus: "missing" as const };
+  if (
+    stay.guestCountsIssue ||
+    [stay.adultsStatus, stay.childrenStatus, stay.infantsStatus, stay.hasBabyStatus].includes("invalid")
+  ) {
+    return withoutDerivedTotal;
+  }
+  const validation = validateGuestCounts(withoutDerivedTotal);
+  return validation.valid && validation.guestCount !== null
+    ? { ...withoutDerivedTotal, guestCount: String(validation.guestCount), guestCountStatus: "inferred" }
+    : withoutDerivedTotal;
+}
+
+function getTravelerFormGuestCountMessage(form: TravelerMissionForm) {
+  if (form.guestCountsIssue) return getGuestCountValidationMessage(form.guestCountsIssue);
+  if ([form.guestCountStatus, form.adultsStatus, form.childrenStatus, form.infantsStatus, form.hasBabyStatus].includes("invalid")) {
+    return getGuestCountValidationMessage("invalid");
+  }
+  const validation = validateGuestCounts(form);
+  return validation.reason ? getGuestCountValidationMessage(validation.reason) : null;
+}
+
+function reconcileTravelerFormCounts(
+  form: TravelerMissionForm,
+  recalculateTotal: boolean,
+): TravelerMissionForm {
+  const next = { ...form };
+  refreshInferredAdults(next);
+  const canRecalculate = next.guestCountStatus === "missing" || next.guestCountStatus === "inferred";
+  if (recalculateTotal && canRecalculate) {
+    next.guestCount = "";
+    next.guestCountStatus = "missing";
+  }
+  let validation = validateGuestCounts(next);
+  if (
+    recalculateTotal &&
+    canRecalculate &&
+    validation.valid &&
+    validation.guestCount !== null
+  ) {
+    next.guestCount = String(validation.guestCount);
+    next.guestCountStatus = "inferred";
+    validation = validateGuestCounts(next);
+  }
+
+  const hasInvalidStatus = [
+    next.guestCountStatus,
+    next.adultsStatus,
+    next.childrenStatus,
+    next.infantsStatus,
+    next.hasBabyStatus,
+  ].includes("invalid");
+  next.guestCountsIssue = validation.reason
+    ? validation.reason
+    : hasInvalidStatus
+      ? form.guestCountsIssue === "contradictory"
+        ? "contradictory"
+        : "invalid"
+      : null;
+  return next;
 }
 
 function getStayDateValidationMessage(validation: StayDateRangeValidation) {
@@ -1044,16 +1176,10 @@ function getParsedDateStatusLabel(status: ParsedValueStatus) {
 }
 
 function getGuestCountSummary(form: TravelerMissionForm) {
-  if (!form.adults.trim() || !form.children.trim() || !form.hasBaby) return "Voyageurs : Non renseigné";
-  if (
-    !isValidOptionalGuestCount(form.adults) ||
-    !isValidOptionalGuestCount(form.children) ||
-    (form.hasBaby !== "yes" && form.hasBaby !== "no")
-  ) {
-    return "Voyageurs : À confirmer";
-  }
-  const total = Number(form.adults) + Number(form.children) + (form.hasBaby === "yes" ? 1 : 0);
-  return `${total} voyageur(s)`;
+  const message = getTravelerFormGuestCountMessage(form);
+  if (message) return `Voyageurs : ${message}`;
+  const validation = validateGuestCounts(form);
+  return validation.guestCount === null ? "Voyageurs : Non renseigné" : `${validation.guestCount} voyageur(s)`;
 }
 
 function TravelerMissionCard({
@@ -1203,7 +1329,7 @@ function OwnerTravelerMissionsContent() {
   );
   const parsedStays = useMemo(() => parsePlanningText(planningText), [planningText]);
   const editableParsedStays = useMemo(
-    () => parsedStays.map((stay) => ({ ...stay, ...(parsedStayDrafts[stay.id] ?? {}) })),
+    () => parsedStays.map((stay) => reconcileParsedGuestCount({ ...stay, ...(parsedStayDrafts[stay.id] ?? {}) })),
     [parsedStays, parsedStayDrafts],
   );
   const validParsedStays = useMemo(
@@ -1529,7 +1655,56 @@ function OwnerTravelerMissionsContent() {
   const isQuickArrivalComposer = isPostAcceptanceEntry && creationMode === "manual";
 
   function updateForm<K extends keyof TravelerMissionForm>(key: K, value: TravelerMissionForm[K]) {
-    setForm((current) => ({ ...current, [key]: value }));
+    const guestCountFields: Array<keyof TravelerMissionForm> = [
+      "guestCount",
+      "adults",
+      "children",
+      "infants",
+      "hasBaby",
+    ];
+    setForm((current) => {
+      const next = { ...current, [key]: value };
+      if (key === "guestCount") {
+        next.guestCountStatus = String(value).trim() ? (isValidOptionalGuestCount(String(value)) ? "explicit" : "invalid") : "missing";
+      } else if (key === "adults") {
+        next.adultsStatus = String(value).trim()
+          ? isValidOptionalGuestCount(String(value))
+            ? "explicit"
+            : "invalid"
+          : "missing";
+      } else if (key === "children") {
+        next.childrenStatus = String(value).trim()
+          ? isValidOptionalGuestCount(String(value))
+            ? "explicit"
+            : "invalid"
+          : "missing";
+      } else if (key === "infants") {
+        next.infantsStatus = String(value).trim()
+          ? isValidOptionalGuestCount(String(value))
+            ? "explicit"
+            : "invalid"
+          : current.hasBaby === "yes"
+            ? "proposed"
+            : "missing";
+        if (String(value).trim() && isValidOptionalGuestCount(String(value))) {
+          next.hasBaby = Number(value) > 0 ? "yes" : "no";
+          next.hasBabyStatus = "explicit";
+        }
+      } else if (key === "hasBaby") {
+        next.hasBabyStatus = value === "yes" || value === "no" ? "explicit" : "missing";
+        if (value === "no" && !current.infants.trim()) {
+          next.infants = "0";
+          next.infantsStatus = "explicit";
+        } else if (value === "yes" && !current.infants.trim()) {
+          next.infantsStatus = "proposed";
+        } else if (value === "" && !current.infants.trim()) {
+          next.infantsStatus = "missing";
+        }
+      }
+
+      if (!guestCountFields.includes(key)) return next;
+      return reconcileTravelerFormCounts(next, true);
+    });
   }
 
   function toggleAction(action: string) {
@@ -1578,35 +1753,85 @@ function OwnerTravelerMissionsContent() {
   }
 
   function updateParsedStay(id: string, key: ParsedStayInputKey, value: string) {
-    setParsedStayDrafts((current) => ({
-      ...current,
-      [id]: (() => {
-        const next: ParsedStayDraft = {
-          ...current[id],
-          [key]: value,
-        };
-        if (key === "adults") {
-          next.adultsStatus = value.trim()
-            ? isValidOptionalGuestCount(value)
-              ? "explicit"
-              : "invalid"
+    setParsedStayDrafts((current) => {
+      const source = parsedStays.find((stay) => stay.id === id);
+      if (!source) return current;
+      const previous = { ...source, ...(current[id] ?? {}) };
+      const next = { ...previous, [key]: value };
+
+      if (key === "guestCount") {
+        next.guestCountStatus = value.trim() ? (isValidOptionalGuestCount(value) ? "explicit" : "invalid") : "missing";
+      } else if (key === "adults") {
+        next.adultsStatus = value.trim() ? (isValidOptionalGuestCount(value) ? "explicit" : "invalid") : "missing";
+      } else if (key === "children") {
+        next.childrenStatus = value.trim() ? (isValidOptionalGuestCount(value) ? "explicit" : "invalid") : "missing";
+      } else if (key === "infants") {
+        next.infantsStatus = value.trim()
+          ? isValidOptionalGuestCount(value)
+            ? "explicit"
+            : "invalid"
+          : previous.hasBaby === "yes"
+            ? "proposed"
             : "missing";
-        } else if (key === "children") {
-          next.childrenStatus = value.trim()
-            ? isValidOptionalGuestCount(value)
-              ? "explicit"
-              : "invalid"
-            : "missing";
-        } else if (key === "hasBaby") {
-          next.hasBabyStatus = value === "yes" || value === "no" ? "explicit" : "missing";
-        } else if (key === "arrivalDate") {
-          next.arrivalDateStatus = value ? "explicit" : "missing";
-        } else if (key === "departureDate") {
-          next.departureDateStatus = value ? "explicit" : "missing";
+        if (value.trim() && isValidOptionalGuestCount(value)) {
+          next.hasBaby = Number(value) > 0 ? "yes" : "no";
+          next.hasBabyStatus = "explicit";
         }
-        return next;
-      })(),
-    }));
+      } else if (key === "hasBaby") {
+        next.hasBabyStatus = value === "yes" || value === "no" ? "explicit" : "missing";
+        if (value === "no" && !previous.infants.trim()) {
+          next.infants = "0";
+          next.infantsStatus = "explicit";
+        } else if (value === "yes" && !previous.infants.trim()) {
+          next.infantsStatus = "proposed";
+        } else if (value === "" && !previous.infants.trim()) {
+          next.infantsStatus = "missing";
+        }
+      } else if (key === "arrivalDate") {
+        next.arrivalDateStatus = value ? "explicit" : "missing";
+      } else if (key === "departureDate") {
+        next.departureDateStatus = value ? "explicit" : "missing";
+      }
+
+      const guestCountFields: ParsedStayInputKey[] = ["guestCount", "adults", "children", "infants", "hasBaby"];
+      if (guestCountFields.includes(key)) {
+        const previousIssue = previous.guestCountsIssue;
+        refreshInferredAdults(next);
+        if (key !== "guestCount" && next.guestCountStatus === "inferred") {
+          next.guestCount = "";
+          next.guestCountStatus = "missing";
+        }
+        next.guestCountsIssue = null;
+        if (next.guestCountStatus === "missing" || next.guestCountStatus === "inferred") {
+          const total = validateGuestCounts({ ...next, guestCount: "" });
+          const hasInvalidStatus = [
+            next.adultsStatus,
+            next.childrenStatus,
+            next.infantsStatus,
+            next.hasBabyStatus,
+          ].includes("invalid");
+          if (total.valid && total.guestCount !== null && !hasInvalidStatus) {
+            next.guestCount = String(total.guestCount);
+            next.guestCountStatus = "inferred";
+          }
+        }
+        const validation = validateGuestCounts(next);
+        const hasInvalidStatus = [
+          next.guestCountStatus,
+          next.adultsStatus,
+          next.childrenStatus,
+          next.infantsStatus,
+          next.hasBabyStatus,
+        ].includes("invalid");
+        next.guestCountsIssue = validation.reason
+          ? validation.reason
+          : hasInvalidStatus
+            ? previousIssue ?? "invalid"
+            : null;
+      }
+
+      return { ...current, [id]: next };
+    });
   }
 
   function confirmParsedStayDate(id: string, key: "arrivalDate" | "departureDate") {
@@ -1636,15 +1861,30 @@ function OwnerTravelerMissionsContent() {
   }
 
   function fillDuplicateForm(mission: MissionRow) {
-    setForm({
+    const guestCount = getWholeGuestCount(mission.metadata?.guest_count);
+    const adults = getWholeGuestCount(mission.metadata?.guest_adults);
+    const children = getWholeGuestCount(mission.metadata?.guest_children);
+    const infants = getWholeGuestCount(mission.metadata?.guest_infants);
+    const hasBaby = infants !== null
+      ? infants > 0 ? "yes" : "no"
+      : typeof mission.metadata?.guest_baby === "boolean" ? mission.metadata.guest_baby ? "yes" : "no" : "";
+    setForm(reconcileTravelerFormCounts({
       ...initialForm,
       firstName: getMetadataString(mission, "guest_first_name"),
       lastName: getMetadataString(mission, "guest_last_name"),
       phone: getMetadataString(mission, "guest_phone"),
       email: getMetadataString(mission, "guest_email"),
-      adults: String(mission.metadata?.guest_adults ?? "2"),
-      children: String(mission.metadata?.guest_children ?? "0"),
-      hasBaby: mission.metadata?.guest_baby === true ? "yes" : "no",
+      guestCount: guestCount === null ? "" : String(guestCount),
+      guestCountStatus: guestCount === null ? "missing" : "explicit",
+      adults: adults === null ? "" : String(adults),
+      adultsStatus: adults === null ? "missing" : "explicit",
+      children: children === null ? "" : String(children),
+      childrenStatus: children === null ? "missing" : "explicit",
+      infants: infants === null ? "" : String(infants),
+      infantsStatus: infants !== null ? "explicit" : hasBaby === "yes" ? "proposed" : "missing",
+      hasBaby,
+      hasBabyStatus: hasBaby ? "explicit" : "missing",
+      guestCountsIssue: null,
       language: getMetadataString(mission, "guest_language") || "fr",
       propertyId: String(getMissionHousingId(mission) ?? ""),
       collaborationId: getMetadataString(mission, "collaboration_id"),
@@ -1661,7 +1901,7 @@ function OwnerTravelerMissionsContent() {
       notes: mission.description || "",
       internalNotes: getMetadataString(mission, "internal_notes"),
       issueFlag: getMetadataString(mission, "issue_flag") || "none",
-    });
+    }, true));
     openComposer("manual");
   }
 
@@ -1676,6 +1916,8 @@ function OwnerTravelerMissionsContent() {
   }
 
   async function createMissionFromForm(input: TravelerMissionForm) {
+    const guestCountMessage = getTravelerFormGuestCountMessage(input);
+    if (guestCountMessage) throw new Error(guestCountMessage);
     const dateValidation = validateStayDateRange(input.arrivalDate, input.departureDate);
     if (!dateValidation.valid) {
       throw new Error(getStayDateValidationMessage(dateValidation));
@@ -1704,6 +1946,7 @@ function OwnerTravelerMissionsContent() {
     if (!isParsedStayReady(stay)) {
       setError(
         getParsedStayDateMessage(stay) ??
+          getParsedStayGuestCountMessage(stay) ??
           "Complétez le prénom et les dates requises avant d'envoyer ce séjour.",
       );
       return;
@@ -1752,7 +1995,9 @@ function OwnerTravelerMissionsContent() {
     if (!allParsedStaysReady) {
       const incompleteStay = pendingParsedStays.find((stay) => !isParsedStayReady(stay));
       setError(
-        (incompleteStay ? getParsedStayDateMessage(incompleteStay) : null) ??
+        (incompleteStay
+          ? getParsedStayDateMessage(incompleteStay) ?? getParsedStayGuestCountMessage(incompleteStay)
+          : null) ??
           "Complétez chaque séjour non envoyé avant de transférer les missions restantes à la conciergerie.",
       );
       return;
@@ -1806,6 +2051,11 @@ function OwnerTravelerMissionsContent() {
     const dateValidation = validateStayDateRange(form.arrivalDate, form.departureDate);
     if (!dateValidation.valid) {
       setError(getStayDateValidationMessage(dateValidation));
+      return;
+    }
+    const guestCountMessage = getTravelerFormGuestCountMessage(form);
+    if (guestCountMessage) {
+      setError(guestCountMessage);
       return;
     }
     if (assignmentOptions.length === 0) {
@@ -2216,13 +2466,11 @@ function OwnerTravelerMissionsContent() {
                 const isSent = Boolean(sentParsedStayIds[stay.id]);
                 const isCreating = parsedStayCreatingId === stay.id;
                 const dateIssue = getParsedStayDateMessage(stay);
-                const hasConfirmedGuestCounts =
-                  (stay.adultsStatus === "explicit" || stay.adultsStatus === "inferred") &&
-                  (stay.childrenStatus === "explicit" || stay.childrenStatus === "inferred") &&
-                  stay.hasBabyStatus === "explicit";
-                const totalGuests = hasConfirmedGuestCounts
-                  ? Number(stay.adults) + Number(stay.children) + (stay.hasBaby === "yes" ? 1 : 0)
-                  : null;
+                const guestCountValidation = validateGuestCounts(stay);
+                const guestCountIssue = getParsedStayGuestCountMessage(stay);
+                const totalGuests = isValidOptionalGuestCount(stay.guestCount)
+                  ? Number(stay.guestCount)
+                  : guestCountValidation.guestCount;
                 return (
                   <article key={stay.id} className={isComplete || isSent ? styles.parsedStayCard : styles.parsedStayCardMuted}>
                     <div className={styles.parsedStayHeader}>
@@ -2292,11 +2540,22 @@ function OwnerTravelerMissionsContent() {
                         ) : null}
                       </label>
                       <label className={styles.label}>
+                        Total voyageurs
+                        <span className={styles.meta}>{getParsedValueStatusLabel(stay.guestCountStatus)}</span>
+                        <Input
+                          type="text"
+                          inputMode="numeric"
+                          value={stay.guestCount}
+                          placeholder="Non renseigné"
+                          onChange={(event) => updateParsedStay(stay.id, "guestCount", event.target.value)}
+                        />
+                      </label>
+                      <label className={styles.label}>
                         Adultes
                         <span className={styles.meta}>{getParsedValueStatusLabel(stay.adultsStatus)}</span>
                         <Input
-                          type="number"
-                          min="0"
+                          type="text"
+                          inputMode="numeric"
                           value={stay.adults}
                           placeholder="Non renseigné"
                           onChange={(event) => updateParsedStay(stay.id, "adults", event.target.value)}
@@ -2306,15 +2565,26 @@ function OwnerTravelerMissionsContent() {
                         Enfants
                         <span className={styles.meta}>{getParsedValueStatusLabel(stay.childrenStatus)}</span>
                         <Input
-                          type="number"
-                          min="0"
+                          type="text"
+                          inputMode="numeric"
                           value={stay.children}
                           placeholder="Non renseigné"
                           onChange={(event) => updateParsedStay(stay.id, "children", event.target.value)}
                         />
                       </label>
                       <label className={styles.label}>
-                        Bébé
+                        Bébés
+                        <span className={styles.meta}>{getParsedValueStatusLabel(stay.infantsStatus)}</span>
+                        <Input
+                          type="text"
+                          inputMode="numeric"
+                          value={stay.infants}
+                          placeholder="Non renseigné"
+                          onChange={(event) => updateParsedStay(stay.id, "infants", event.target.value)}
+                        />
+                      </label>
+                      <label className={styles.label}>
+                        Présence de bébé
                         <span className={styles.meta}>{getParsedValueStatusLabel(stay.hasBabyStatus)}</span>
                         <Select
                           value={stay.hasBaby}
@@ -2346,6 +2616,11 @@ function OwnerTravelerMissionsContent() {
                     {dateIssue ? (
                       <p className={styles.meta} role="alert">
                         {dateIssue}
+                      </p>
+                    ) : null}
+                    {guestCountIssue ? (
+                      <p className={styles.meta} role="alert">
+                        {guestCountIssue}
                       </p>
                     ) : null}
                     <div className={styles.parsedStayFooter}>
@@ -2390,10 +2665,22 @@ function OwnerTravelerMissionsContent() {
                   <Input value={form.lastName} onChange={(event) => updateForm("lastName", event.target.value)} />
                 </label>
                 <label className={styles.label}>
-                  Adultes
+                  Total voyageurs
+                  <span className={styles.meta}>{getParsedValueStatusLabel(form.guestCountStatus)}</span>
                   <Input
-                    type="number"
-                    min="0"
+                    type="text"
+                    inputMode="numeric"
+                    value={form.guestCount}
+                    placeholder="Non renseigné"
+                    onChange={(event) => updateForm("guestCount", event.target.value)}
+                  />
+                </label>
+                <label className={styles.label}>
+                  Adultes
+                  <span className={styles.meta}>{getParsedValueStatusLabel(form.adultsStatus)}</span>
+                  <Input
+                    type="text"
+                    inputMode="numeric"
                     value={form.adults}
                     placeholder="Non renseigné"
                     onChange={(event) => updateForm("adults", event.target.value)}
@@ -2453,9 +2740,10 @@ function OwnerTravelerMissionsContent() {
                   </label>
                   <label className={styles.label}>
                     Enfants
+                    <span className={styles.meta}>{getParsedValueStatusLabel(form.childrenStatus)}</span>
                     <Input
-                      type="number"
-                      min="0"
+                      type="text"
+                      inputMode="numeric"
                       value={form.children}
                       placeholder="Non renseigné"
                       onChange={(event) => updateForm("children", event.target.value)}
@@ -2472,7 +2760,19 @@ function OwnerTravelerMissionsContent() {
                     </Select>
                   </label>
                   <label className={styles.label}>
-                    Bébé
+                    Bébés
+                    <span className={styles.meta}>{getParsedValueStatusLabel(form.infantsStatus)}</span>
+                    <Input
+                      type="text"
+                      inputMode="numeric"
+                      value={form.infants}
+                      placeholder="Non renseigné"
+                      onChange={(event) => updateForm("infants", event.target.value)}
+                    />
+                  </label>
+                  <label className={styles.label}>
+                    Présence de bébé
+                    <span className={styles.meta}>{getParsedValueStatusLabel(form.hasBabyStatus)}</span>
                     <Select value={form.hasBaby} onChange={(event) => updateForm("hasBaby", event.target.value)}>
                       <option value="">Non renseigné</option>
                       <option value="no">Non</option>
@@ -2525,6 +2825,12 @@ function OwnerTravelerMissionsContent() {
                       </button>
                     ))}
                   </div>
+                  {getTravelerFormGuestCountMessage(form) ? (
+                    <p className={styles.meta} role="alert">
+                      {getTravelerFormGuestCountMessage(form)}
+                    </p>
+                  ) : null}
+                  <p className={styles.meta}>{getGuestCountSummary(form)}</p>
                 </div>
                 <label className={styles.label}>
                   Accueil spécifique
