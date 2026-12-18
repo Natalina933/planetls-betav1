@@ -177,11 +177,18 @@ test("cockpit V3 : personnalisation, périmètres, accessibilité et apparences"
     await button("Taille normale").click();
     for (const [label, file] of [["Personnaliser", "options"], ["Aperçu rapide", "apercu"]]) {
       const trigger = button(label).first();
+      let housingBefore = "";
+      if (file === "apercu") {
+        await trigger.scrollIntoViewIfNeeded();
+        housingBefore = await filter.inputValue();
+      }
       await trigger.focus();
       await page.keyboard.press("Enter");
       const panel = page.getByRole("dialog");
       await expect(panel).toBeVisible();
       if (file === "apercu") {
+        await expect(panel.getByRole("heading", { name: "Appartement de démonstration" })).toBeVisible();
+        await expect(panel.getByRole("button", { name: "Fermer" })).toBeFocused();
         await expect(panel.getByText("Partenaire de démonstration")).toBeVisible();
         await expect(panel.getByText(/Piscine · Parking · Télévision/)).toBeVisible();
         await expect(panel.getByText(/SSID/)).toHaveCount(0);
@@ -192,17 +199,53 @@ test("cockpit V3 : personnalisation, périmètres, accessibilité et apparences"
         expect(labels).toHaveLength(10);
       }
       expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+      if (file === "apercu") {
+        const bounds = await panel.boundingBox();
+        expect(bounds).not.toBeNull();
+        expect(bounds!.x).toBeGreaterThanOrEqual(0);
+        expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width + 1);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      }
       await page.screenshot({ path: `test-results/cockpit-${file}-${width}.png`, animations: "disabled" });
       if (file === "apercu") {
         const link = panel.getByRole("link", { name: "Ouvrir le dossier complet" });
         expect(await link.evaluate(el => getComputedStyle(el).color !== getComputedStyle(el).backgroundColor)).toBe(true);
         await page.setViewportSize({ width, height: 550 });
         await expect.poll(() => panel.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
+        const close = panel.getByRole("button", { name: "Fermer" });
+        const links = panel.getByRole("link");
+        const linkCount = await links.count();
+        expect(linkCount).toBeGreaterThan(0);
+
+        await close.focus();
+        await page.keyboard.press("Shift+Tab");
+        await expect(links.nth(linkCount - 1)).toBeFocused();
+        for (let index = linkCount - 1; index > 0; index--) {
+          await page.keyboard.press("Shift+Tab");
+          await expect(links.nth(index - 1)).toBeFocused();
+        }
+        await page.keyboard.press("Shift+Tab");
+        await expect(close).toBeFocused();
+        for (let index = 0; index < linkCount; index++) {
+          await page.keyboard.press("Tab");
+          await expect(links.nth(index)).toBeFocused();
+        }
+        await page.keyboard.press("Tab");
+        await expect(close).toBeFocused();
       }
       await panel.evaluate(el => el.scrollTop = el.scrollHeight);
       await expect(panel.getByRole("button", { name: "Fermer" })).toBeInViewport();
-      await page.keyboard.press("Escape");
+      if (file === "apercu" && width === 768) {
+        await panel.getByRole("button", { name: "Fermer" }).click();
+      } else {
+        await page.keyboard.press("Escape");
+      }
+      await expect(panel).toHaveCount(0);
       await expect(trigger).toBeFocused();
+      if (file === "apercu") {
+        await expect(button("Standard")).toHaveAttribute("aria-pressed", "true");
+        await expect(filter).toHaveValue(housingBefore);
+      }
       await page.setViewportSize({ width, height: 900 });
     }
   }
@@ -236,7 +279,50 @@ test("cockpit V3 : personnalisation, périmètres, accessibilité et apparences"
   await expect(dialog.getByRole("link", { name: "Ouvrir le dossier complet" })).toBeFocused();
   await expect(dialog.getByText("Non renseigné").first()).toBeVisible();
   await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
   await expect(open).toBeFocused();
+  const navigationUrl = page.url();
+  for (const mode of ["Simplifié", "Standard", "Expert"]) {
+    await button(mode).click();
+    await expect(button(mode)).toHaveAttribute("aria-pressed", "true");
+    const trigger = button("Aperçu rapide").first();
+    await trigger.scrollIntoViewIfNeeded();
+    const cockpitScrollBefore = await page.evaluate(() => document.scrollingElement!.scrollTop);
+    await trigger.click();
+    await expect(dialog.getByRole("heading", { name: "Studio de démonstration" })).toBeVisible();
+    await expect(filter).toHaveValue("2");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await dialog.getByRole("button", { name: "Fermer" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+    await expect(button(mode)).toHaveAttribute("aria-pressed", "true");
+    await expect(filter).toHaveValue("2");
+    await expect.poll(() => page.evaluate(() => document.scrollingElement!.scrollTop)).toBe(cockpitScrollBefore);
+    expect(page.url()).toBe(navigationUrl);
+  }
+
+  await button("Standard").click();
+  await filter.selectOption("");
+  const firstPropertyTrigger = button("Aperçu rapide").nth(0);
+  await firstPropertyTrigger.scrollIntoViewIfNeeded();
+  await firstPropertyTrigger.click();
+  await expect(dialog.getByRole("heading", { name: "Appartement de démonstration" })).toBeVisible();
+  await expect(dialog.getByText("Partenaire de démonstration", { exact: true })).toBeVisible();
+  await dialog.getByRole("button", { name: "Fermer" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(firstPropertyTrigger).toBeFocused();
+
+  const secondPropertyTrigger = button("Aperçu rapide").nth(1);
+  await secondPropertyTrigger.scrollIntoViewIfNeeded();
+  await secondPropertyTrigger.click();
+  await expect(dialog.getByRole("heading", { name: "Studio de démonstration" })).toBeVisible();
+  await expect(dialog.getByText("Partenaire de démonstration", { exact: true })).toHaveCount(0);
+  await expect(dialog.getByText(/Piscine · Parking · Télévision/)).toHaveCount(0);
+  await expect(dialog.getByText(/SSID/)).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Fermer" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(secondPropertyTrigger).toBeFocused();
+  await filter.selectOption("2");
   await button("Expert").click();
   await button("Personnaliser").click();
   await button("Monter Mes logements").click();
