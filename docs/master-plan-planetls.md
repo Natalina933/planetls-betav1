@@ -1,5 +1,75 @@
 # Master Plan PlanetLS
 
+## PLS-UX-COMMUN-01 — Journal des décisions et audit ciblé du 18 décembre 2026
+
+**✅ Terminé pour le cadrage et la lecture statique · P1 Prioritaire proposé pour la suite · mutualisation 🟠 Partiel. NO-GO bêta maintenu.** Ces règles s’appliquent à l’ensemble du plan. Les 40 arbitrages Concierge complètent OWNER-COCKPIT-UX-02/03, SEJOUR-CTA-01 et les 50 décisions PLS-CHRISTA-01 ci-dessous. Conserver leurs prérequis, risques et recettes, notamment ENTRAIDE, TRAJETS, STOCKS, VOYAGEURS-IA et CHANNEL. Une décision de conception ne vaut ni livraison ni droit d’accès.
+
+### Règles des quatre espaces
+
+1. Conserver un design system unique, ses thèmes, variables et la bibliothèque graphique PLS-DS-001.
+2. Sur chaque page pertinente, Simplifié, Standard et Expert règlent la densité et les outils visibles. Les alertes essentielles restent accessibles. Aucun mode ne change les autorisations.
+3. Centraliser les préférences par compte et les rendre synchronisables. Au niveau global, thème, accessibilité et mode par défaut. Par espace et module, éventuelle dérogation de mode, vue, filtres, colonnes, favoris et widgets. Appliquer le choix local valide puis le défaut global puis celui du produit. Réévaluer les sélections selon les droits au chargement et au changement de compte. Synchronisation serveur à concevoir.
+4. Maintenir une bibliothèque commune pour commandes, navigation, cartes, tableaux, filtres, formulaires et états de chargement, erreur ou absence de données.
+5. Standardiser les ouvertures. Aperçu rapide dans une colonne à droite suivant PropertyQuickDrawer.tsx, adapté au mobile. Page dédiée pour le dossier complet, dialogue pour une action ponctuelle. Préserver contexte et focus au retour.
+6. Partager référentiels métier et dossiers numériques par entité. Chaque vue reçoit uniquement les données autorisées.
+7. Choisir selon l’usage entre cartes, liste, tableau, calendrier, chronologie et carte géographique.
+8. Adapter actions et contenus au métier, au tenant, aux permissions, mandats et droits commerciaux. Maintenir les contrôles serveur et RLS indépendants de l’interface.
+9. Appliquer les mêmes exigences responsive et d’accessibilité, notamment clavier, focus, contrastes, zoom et noms accessibles.
+10. Avant tout développement, rechercher les équivalents, vérifier leurs usages et étendre l’existant en priorité.
+
+### Concierge — quatre séries de dix décisions, option D validée 40/40
+
+- **CONCIERGE-COCKPIT-UX-01 · 10/10 D.** 1) Trois modes personnalisables. 2) KPI interactifs configurables. 3) Copilote déterministe gratuit, IA facultative. 4) Planning opérationnel et priorités. 5) Tournées intelligentes. 6) Échanges propriétaires et voyageurs. 7) Entraide et remplacement. 8) Stocks et linge. 9) Channel Manager selon disponibilité réelle. 10) Finance, performance et RSE.
+- **CONCIERGE-SIDEBAR-UX-01 · 10/10 D.** Sept catégories dans cet ordre. 1) Opérations. 2) Relations et communication. 3) Réseau et collaborations. 4) Stocks et ressources. 5) Services et commercial. 6) Gestion de l’activité. 7) Compte et assistance. 8) Favoris et recherche rapide. 9) Personnalisation mémorisée et trois modes. 10) Navigation responsive et accessible, activation progressive des seules destinations disponibles et autorisées par le métier et l’offre, sans lien mort.
+- **CONCIERGE-LOGEMENTS-UX-01 · 10/10 D.** 1) Création et rattachement multimodal. 2) Cartes, liste, tableau et carte géographique. 3) Dossier numérique intelligent commun. 4) Propriétaires, contrats, mandats et délégations. 5) Clés et accès sécurisés. 6) États opérationnels distincts et simultanés. 7) Stocks, linge, inventaires et équipements. 8) Référentiel partagé avec Welcome et Channel Manager. 9) Cycle de vie, archivage, transfert et réversibilité. 10) Copilote déterministe, performance et RSE.
+- **CONCIERGE-SEJOURS-UX-01 · 10/10 D.** 1) Registre central des réservations. 2) Vues et préférences communes. 3) Dossier numérique du séjour. 4) Création et importation multimodale. 5) Préparation opérationnelle intelligente. 6) Échanges voyageurs multilingues. 7) Demandes et incidents. 8) Analyse des conséquences avant modification ou annulation. 9) Clôture et satisfaction. 10) Copilote déterministe gratuit et performance RSE.
+
+**PLS-DESIGN-LOGEMENTS-V3 · conception validée le 18 décembre 2026.** Les douze orientations sont la direction artistique, l’interface des quatre espaces, les trois modes, les préférences globales, les quatre vues Logements, le tiroir droit, le dossier en 15 rubriques, les six parcours d’intégration, le formulaire guidé en huit étapes, les brouillons avec reprise, les cinq axes d’état et la réutilisation des composants. `PlanetLS-Logements-V3-Reference.tsx` introuvable dans le dépôt. Comparaison graphique ⚠️ Bloqué en attente du fichier. Aucune validation technique ni intégration directe du fichier Gemini. Séjours V1 🟡 En cours de correction avec Gemini, validation en attente.
+
+### Inventaire de mutualisation
+
+✅ Lecture statique des chemins relatifs à `src/`. O désigne Propriétaire, C Concierge, P Prestataire et A Administration. « Commun » indique une brique générique sans couverture vérifiée de chaque écran. 🟡 Les extensions et risques sont des propositions à tester.
+
+| Fichier | Usage actuel et périmètre | Dépendances | Réutilisation envisagée et risque |
+|---|---|---|---|
+| `app/dashboard/layout.tsx` | Cadre O/C/P/A, bandeau et navigation mobile | useCurrentUser, DashboardMobileExperience, DashboardBottomNav | Conserver le cadre. Vérifier les ruptures de largeur et doubles navigations |
+| `app/components/dashboard/navbar/DashboardNavbar.tsx` | En-tête et notifications filtrées du cadre partagé | serviceRequestNotifications, compteurs, messages | Réutiliser les commandes. Éviter doubles alertes et données d’un autre compte |
+| `app/components/dashboard/Sidebar/Sidebar.tsx` | Navigation O/C/P/A, groupes C | sidebarconfig.tsx, conciergeNavigation, ownerNavigation, thème et rôle | Étendre les groupes C. Risque de lien actif erroné ou indisponible |
+| `app/styles/abstracts/_variables.scss`, `app/styles/themes/_theme.tokens.scss` | Compatibilité SCSS commune | renvois vers `styles/tokens/legacy-variables` et `styles/tokens/themes/theme.tokens` | Garder les sources centrales. Tester contrastes et thèmes sombres |
+| `features/owner-dashboard/useOwnerCockpitPreferences.ts` | O, mémorisation locale et remise à zéro | localStorage, clé de contexte, normalizePreferences | Généraliser la validation. Préserver les choix existants et l’isolation des comptes |
+| `features/owner-dashboard/ownerCockpit.types.ts`, `features/owner-dashboard/OwnerCockpitToolbar.tsx` | O, trois modes et sélection des widgets | mode de gestion, données du cockpit | Partager les modes, garder les widgets métier. Risque de masquer une alerte |
+| `features/owner-dashboard/PropertyQuickDrawer.tsx` | O, aperçu et gestion du focus | dialogue, Next Image, boutons, Cockpit.module.scss | Référence du tiroir commun. Tester tabulation, fermeture, retour du focus et mobile |
+| `features/owner-dashboard/OwnerDashboardView.tsx` vers L348 | O, cartes logement intégrées et ouverture du tiroir | Card, photo, identifiant sélectionné | Isoler la présentation en conservant les actions autorisées. Risque de mauvaise sélection après filtrage |
+| `components/ui/DataTable/DataTable.tsx`, `components/ui/TableFilters/TableFilters.tsx` | Commun, tableau et zone de filtres | ReactNode et styles locaux | Composer les vues de registre. Tester débordement mobile et cohérence filtre/résultats |
+| `app/components/dashboard/concierge/LogementCreateModal.tsx` | C, saisie manuelle ou depuis devis | LogementCreateManual, LogementFromQuoteFlow, routeur | Réutiliser les étapes compatibles. Risque de perdre une saisie ou le rattachement au devis |
+| `app/components/dashboard/concierge/LogementPage.tsx` | C, fiche logement, contact et données commerciales | API logement, profil, devis, factures et catalogue | Composer le dossier par rubriques autorisées. Risque d’exposer coordonnées ou montants |
+| `app/dashboard/owner/_shared/OwnerReservationsView.tsx` | O, formulaire, import texte et suivi du séjour | logement, collaboration, devis et API réservations | Extraire le parseur et les champs communs. Risques de dates ambiguës et partage implicite |
+| `app/dashboard/concierge/sejours/page.tsx` | C, registre, recherche et détail opérationnel | DashboardOperationalPage, API concierge/stays et reservations/[id] | Partager la présentation du dossier séjour. Préserver les transitions spécifiques au rôle |
+| `features/owner-dashboard/buildDeterministicSuggestions.ts`, `features/owner-dashboard/OwnerDeterministicCopilot.tsx` | O, suggestions déterministes | Management et contexte du cockpit | Réutiliser le rendu avec règles métier distinctes. Éviter les conseils hors mandat |
+| `server/auth/roleGuards.ts`, `app/api/_shared/collaborationLifecycle.ts` | Serveur, rôles autorisés et capacités de collaboration O/C | session, rôles admis, état de collaboration | Réutiliser les gardes avec contrôle de la ressource. Un rôle seul ne garantit pas l’isolation |
+
+### Réservations et séjours — anomalies ouvertes
+
+**CONCIERGE-SEJOURS-BUG-01 · 🔴 À faire · P1 Prioritaire.** ✅ Sur `/dashboard/concierge/sejours`, ConciergeTravelerStaysPage configure directement dans primaryActions de DashboardOperationalPage « Nouvelle réservation » avec le href `/dashboard/concierge/missions/overview` (page.tsx L376–397). La cible `app/dashboard/concierge/missions/overview/page.tsx` L472 affiche « Offre de missions ». L’erreur vient du lien codé en dur. Conserver les liens intentionnels « Ouvrir les missions » et « Voir missions ». Le POST `app/api/concierge/reservations/route.ts` L176–235 et 345–472 vérifie la collaboration pour la création ordinaire et orchestre aussi des missions et une facture. 🟡 Avant de brancher un formulaire, garantir qu’une réservation seule ne déclenche aucune prestation ni facturation implicite.
+
+**OWNER-SEJOURS-BUG-01 · 🔴 À faire · P1 Prioritaire.** ✅ `app/dashboard/owner/reservations/page.tsx` monte OwnerReservationsView. Le titre « Prévenir la concierge » (L2123) correspond au partage. La vue charge les collaborations actives (L1332) et exige un identifiant dans trois branches (L1784, 1829, 1875). Le POST `app/api/owner/reservations/route.ts` L160–215 exige aussi la conciergerie et contrôle propriétaire, logement, capacité canCreateInterventions et destinataire. Un devis accepté seul ne suffit pas. Le raccourci SEJOUR-CTA-01 ouvre ce registre. Aucun parcours autonome complet identifié dans les routes examinées.
+
+✅ `supabase/migrations/20260729153000_reservations_core.sql` L8–9 impose initialement concierge_profile_id NOT NULL et L94–115 implique les parties dans les politiques. `src/tests/reservations-api-contract.test.mts` L87–105 couvre la projection de liste et des contrôles de collaboration. 🔴 Schéma effectif et politiques déployées à confirmer. 🟡 Retirer uniquement le contrôle visuel laisserait le refus serveur. Cible gratuite Propriétaire Essentiel, création, consultation, modification et annulation sur ses propres logements sans concierge. Partage explicite ultérieur sous collaboration valide, mission indépendante sur demande. Maintenir ARB-04, règlement direct des prestations sans commission PlanetLS, abonnement distinct.
+
+- **Notes.** ✅ Un seul libellé littéral « Notes internes » retrouvé dans la vue (L2542), avec « Consigne pour la concierge » (L2428) et « Note propriétaire » (L2029). L1060 et L1115–1125 combinent les notes internes du formulaire et du logement et recopient la source. 🔴 Reproduire le double libellé signalé selon le mode et vérifier les destinataires avant de renommer.
+- **Plateforme.** ✅ Cartes L2187–2199 et liste L2460–2461 pilotent le même bookingPlatform via selectPlatform L1678 et updateForm. Redondance de saisie possible, aucune double réservation démontrée.
+- **Confidentialité · P0 Critique proposé pour la vérification.** ✅ L1085, 1112 et 1122 répètent les accès dans access_instructions et les métadonnées, y compris la source logement. Le POST conserve les métadonnées. Le GET propriétaire réduit la liste ordinaire mais la projection planning est plus large (L25–47, 140–147). 🔴 Aucune fuite inter-tenant démontrée. Contrôler détail, planning, historique, notifications et exports avec codes fictifs, masquer par défaut et vérifier la révocation des accès.
+- **Import.** ✅ Réutiliser parsePlanningText (L495, appelé L1306), parseDateRange et parseGuestCounts. Prévoir des tests de copier-coller multi-séjours, dates invalides, doublons et prévisualisation avant enregistrement, sans transmettre automatiquement les codes.
+
+### Roadmap proposée et critères de sortie
+
+1. **P0 Critique · 🔴 À faire.** Cartographier en lecture seule le schéma effectif, les projections et les droits sur données fictives. Vérifier RLS et serveur pour propriétaire autorisé, autre propriétaire, concierge liée, non liée ou révoquée, autre rôle et autre tenant. Toute évolution SQL relève d’une mission distincte avec validation sur bases fraîche et représentative et plan de retour.
+2. **P1 Prioritaire · 🔴 À faire.** Définir le contrat de réservation autonome puis traiter OWNER-SEJOURS-BUG-01 et CONCIERGE-SEJOURS-BUG-01 en lots distincts. Recetter Essentiel gratuit, partage facultatif, import, modifications, annulation et absence de mission ou facture involontaire.
+3. **P1 Prioritaire · 🟠 Partiel.** Prototyper les préférences globales et locales, puis le tiroir et les vues communes. Préserver le cockpit O, ses alertes et la connexion rapide de développement. Tester quatre rôles, offres, changement de compte, clavier, desktop et mobile avant extension.
+4. **P2 Important · 🔴 À faire.** Comparer Logements V3 au fichier attendu, attendre la validation de Séjours V1 pour la fidélité graphique, puis décliner par module et activer les groupes C au rythme des routes disponibles. Reprendre les scénarios Christa pour le cockpit et les intégrations.
+
+Cline peut relever les usages des composants et destinations, Continue préparer des cas fictifs pour le parseur, Copilot proposer des tests de navigation et de focus. Revue humaine des permissions, contrats et décisions commerciales. Aucun test applicatif, accès Supabase ou changement d’exécution dans cet audit documentaire.
+
 ## PLS-CHRISTA-01 — Journal des décisions du 18 décembre 2026
 
 **✅ Terminé pour la consolidation documentaire des 50 arbitrages option D validés par Nathalie. NO-GO bêta maintenu.** Christa, professionnelle de la conciergerie, accepte de donner son avis à titre volontaire. Aucun engagement commercial, aucune inscription à une bêta et aucune validation des arbitrages par Christa ne sont présumés.
