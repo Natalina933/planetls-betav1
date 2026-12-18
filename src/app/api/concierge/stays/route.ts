@@ -10,7 +10,7 @@ import {
 } from "@/app/api/_shared/reservations";
 import { asLooseSupabaseClient } from "@/app/api/_shared/untypedSupabase";
 import { db } from "@/app/lib/dbServer";
-import { buildTravelerStayDashboard } from "@/app/lib/travelerStayCenter";
+import { buildTravelerStayDashboard, normalizeTravelerStayStatus, type TravelerStayInput } from "@/app/lib/travelerStayCenter";
 import {
   isRecord,
   mergeDuplicateTravelerStays,
@@ -19,11 +19,80 @@ import {
   type TravelerStayMissionRow,
   type TravelerStayReservationWorkflow,
 } from "@/app/lib/travelerStaySupabase";
-import { collectHousingReferenceIds, getListingLabel } from "@/app/lib/listingReferences";
+import { collectHousingReferenceIds, getHousingReferenceId } from "@/app/lib/listingReferences";
 import { requireApiRole } from "@/server/auth/roleGuards";
 
 const STAY_ROLES = new Set(["admin", "super_admin", "concierge", "concierge_pro"]);
 const dbAny = asLooseSupabaseClient(db);
+
+const reservationColumns = [
+  "id", "owner_profile_id", "concierge_profile_id", "property_id", "channel", "traveler_first_name",
+  "traveler_last_name", "guest_count", "adults_count", "children_count", "infants_count", "pets_count",
+  "check_in_at", "check_out_at", "arrival_time_window", "status", "metadata", "created_at", "updated_at",
+].join(",");
+// Le titre et la description servent à reconnaître les anciennes missions sans liaison.
+const missionColumns = "id,owner_profile_id,concierge_profile_id,title,description,status,priority,scheduled_start,scheduled_end,metadata,created_at,updated_at";
+const linkedColumns = `reservation_id,${missionColumns}`;
+
+function quantity(value: unknown) {
+  if (typeof value === "string" && /^\d+$/.test(value.trim())) value = Number(value);
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+function counts(row?: ReservationRow, metadata?: Record<string, unknown> | null) {
+  // Une valeur canonique inconnue reste inconnue, même si une ancienne mission indique un sous-total.
+  return {
+    guest_count: quantity(row ? row.guest_count : metadata?.guest_count !== undefined ? metadata.guest_count : metadata?.guests),
+    adults_count: quantity(row ? row.adults_count : metadata?.guest_adults),
+    children_count: quantity(row ? row.children_count : metadata?.guest_children),
+    infants_count: quantity(row ? row.infants_count : metadata?.guest_infants),
+    pets_count: quantity(row ? row.pets_count : metadata?.guest_pets),
+  };
+}
+
+function publicStay(stay: TravelerStayInput, totals: ReturnType<typeof counts>) {
+  const override = Boolean(stay.preparationOverride && cleanString(stay.preparationOverrideReason));
+  return {
+    id: stay.id, reservationId: stay.reservationId, propertyLabel: stay.propertyLabel,
+    ownerName: stay.ownerName, channel: stay.channel, status: normalizeTravelerStayStatus(stay.status), updatedAt: stay.updatedAt,
+    primaryTraveler: {
+      displayName: stay.primaryTraveler?.displayName ?? "Voyageur à renseigner",
+      previousStays: quantity(stay.primaryTraveler?.previousStays),
+    },
+    guestCount: totals.guest_count, adultCount: totals.adults_count, childCount: totals.children_count,
+    infantCount: totals.infants_count, petCount: totals.pets_count,
+    checkIn: stay.checkIn, checkOut: stay.checkOut, messagesCount: quantity(stay.messagesCount),
+    arrivalTimeConfirmed: Boolean(stay.arrivalTimeConfirmed || cleanString(stay.estimatedArrivalTime)),
+    accessInstructionsReady: Boolean(stay.accessInstructionsReady || cleanString(stay.accessCode)),
+    keysAvailable: stay.keysAvailable, cleaningDone: stay.cleaningDone, qualityChecked: stay.qualityChecked,
+    linenReady: stay.linenReady, consumablesReady: stay.consumablesReady, equipmentChecked: stay.equipmentChecked,
+    babyBedRequested: stay.babyBedRequested, babyBedConfirmed: stay.babyBedConfirmed,
+    extraLinenRequested: stay.extraLinenRequested, extraLinenConfirmed: stay.extraLinenConfirmed,
+    lateCheckoutRequested: stay.lateCheckoutRequested, lateCheckoutConfirmed: stay.lateCheckoutConfirmed,
+    departureInstructionsReady: stay.departureInstructionsReady, checkoutInspectionDone: stay.checkoutInspectionDone,
+    depositReviewed: stay.depositReviewed, preparationOverride: override,
+    preparationOverrideReason: override ? "Dérogation enregistrée" : null,
+    missions: stay.missions?.map(({ id, status, step, title }) => {
+      // Le moteur reconnaît aussi les étapes par mots-clés dans les anciens titres.
+      const keywords = ["cleaning", "menage", "control", "checkout", "check-out"];
+      return {
+        id, status,
+        step: step && [...keywords, "controle", "checkin", "linen"].includes(step.toLowerCase()) ? step : null,
+        title: keywords.filter(word => title.toLowerCase().includes(word)).join(" ") || "Mission du séjour",
+      };
+    }),
+    incidents: stay.incidents?.map(({ id, status, priority }) => ({ id, status, priority, title: "Incident du séjour" })),
+  };
+}
+
+function legacyCounts(missions: TravelerStayMissionRow[]) {
+  const result = new Map<string, ReturnType<typeof counts>>();
+  for (const mission of missions) {
+    const key = getReservationMissionKey(mission) ?? mission.id;
+    if (!result.has(key)) result.set(key, counts(undefined, mission.metadata));
+  }
+  return result;
+}
 
 function toMissionRow(value: Record<string, unknown>): TravelerStayMissionRow {
   return {
@@ -33,8 +102,6 @@ function toMissionRow(value: Record<string, unknown>): TravelerStayMissionRow {
     description: stringValue(value.description),
     status: stringValue(value.status),
     priority: stringValue(value.priority),
-    amount: typeof value.amount === "number" ? value.amount : null,
-    currency: stringValue(value.currency),
     scheduled_start: stringValue(value.scheduled_start),
     scheduled_end: stringValue(value.scheduled_end),
     metadata: isRecord(value.metadata) ? value.metadata : {},
@@ -115,11 +182,7 @@ async function loadStayMissions(stayId: string, userId: string, role: string) {
   const run = async (useReservationLink: boolean) => {
     let query = dbAny
       .from("missions")
-      .select(
-        useReservationLink
-          ? "id, reservation_id, title, description, status, priority, amount, currency, scheduled_start, scheduled_end, metadata, created_at, updated_at"
-          : "id, title, description, status, priority, amount, currency, scheduled_start, scheduled_end, metadata, created_at, updated_at",
-      )
+      .select(useReservationLink ? linkedColumns : missionColumns)
       .order("scheduled_start", { ascending: true })
       .limit(80);
 
@@ -144,7 +207,7 @@ async function loadStayMissions(stayId: string, userId: string, role: string) {
 }
 
 async function loadReservationStay(stayId: string, userId: string, role: string) {
-  let query = dbAny.from("reservations").select("*").eq("id", stayId).limit(1);
+  let query = dbAny.from("reservations").select("id,metadata").eq("id", stayId).limit(1);
 
   if (role !== "admin" && role !== "super_admin") {
     query = query.eq("concierge_profile_id", userId);
@@ -163,14 +226,10 @@ export async function GET(req: NextRequest) {
     const limitParam = Number(url.searchParams.get("limit") ?? "160");
     const limit = Number.isFinite(limitParam) ? Math.min(Math.max(limitParam, 1), 240) : 160;
 
-    const missionSelectWithReservationId =
-      "id, reservation_id, title, description, status, priority, amount, currency, scheduled_start, scheduled_end, metadata, created_at, updated_at";
-    const missionSelectWithoutReservationId =
-      "id, title, description, status, priority, amount, currency, scheduled_start, scheduled_end, metadata, created_at, updated_at";
     const loadMissionList = async (includeReservationId: boolean) => {
       let missionQuery = dbAny
         .from("missions")
-        .select(includeReservationId ? missionSelectWithReservationId : missionSelectWithoutReservationId)
+        .select(includeReservationId ? linkedColumns : missionColumns)
         .order("scheduled_start", { ascending: true })
         .limit(limit);
 
@@ -182,7 +241,7 @@ export async function GET(req: NextRequest) {
     };
     let reservationQuery = dbAny
       .from("reservations")
-      .select("*")
+      .select(reservationColumns)
       .order("check_in_at", { ascending: true })
       .limit(limit);
 
@@ -203,9 +262,17 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: "Erreur chargement séjours" }, { status: 500 });
     }
 
-    const missions = ((missionData ?? []) as Record<string, unknown>[]).map(toMissionRow);
     const reservations = (reservationData ?? []) as ReservationRow[];
-    const workflows = groupReservationWorkflows(missions);
+    const byId = new Map(reservations.map(row => [row.id, row]));
+    const missions = ((missionData ?? []) as Record<string, unknown>[]).flatMap(raw => {
+      const mission = toMissionRow(raw);
+      const parent = byId.get(getReservationMissionKey(mission) ?? mission.id);
+      if (parent && (raw.concierge_profile_id !== parent.concierge_profile_id ||
+          raw.owner_profile_id !== parent.owner_profile_id)) return [];
+      return [mission];
+    });
+    const legacy = missions.filter(mission => !byId.has(getReservationMissionKey(mission) ?? mission.id));
+    const workflows = groupReservationWorkflows(legacy);
     const missionsByReservationId = new Map<string, TravelerStayMissionRow[]>();
 
     for (const mission of missions) {
@@ -214,30 +281,38 @@ export async function GET(req: NextRequest) {
       missionsByReservationId.set(reservationId, [...(missionsByReservationId.get(reservationId) ?? []), mission]);
     }
 
-    const profileIds = Array.from(new Set(reservations.flatMap((item) => [item.owner_profile_id, item.concierge_profile_id]).filter(Boolean)));
+    const profileIds = Array.from(new Set(reservations.map((item) => item.owner_profile_id).filter(Boolean)));
     const propertyIds = Array.from(new Set(reservations.map((item) => item.property_id).filter(Boolean)));
     const housingIds = collectHousingReferenceIds(
       reservations.map((reservation) => ({ propertyId: reservation.property_id ?? null, metadata: reservation.metadata ?? null })),
     );
     const numericHousingIds = housingIds.filter((id) => /^\d+$/.test(id)).map((id) => Number(id));
 
-    const [{ data: profiles }, { data: properties }, { data: housings }] = await Promise.all([
+    const [{ data: profiles }, { data: properties }, { data: housings }, { data: links }] = await Promise.all([
       profileIds.length
-        ? dbAny.from("profiles").select("id,first_name,last_name,company_name,username,email").in("id", profileIds)
+        ? dbAny.from("profiles").select("id,first_name,last_name,company_name").in("id", profileIds)
         : Promise.resolve({ data: [] }),
       propertyIds.length
-        ? dbAny.from("properties").select("id,name,city").in("id", propertyIds)
+        ? dbAny.from("properties").select("id,name,city,owner_id").in("id", propertyIds)
         : Promise.resolve({ data: [] }),
       numericHousingIds.length
         ? dbAny.from("housing").select("id,nom_logement,ville").in("id", numericHousingIds)
         : Promise.resolve({ data: [] }),
+      numericHousingIds.length
+        ? dbAny.from("housing_collaborations").select("housing_id,owner_profile_id,concierge_profile_id")
+            .in("housing_id", numericHousingIds)
+        : Promise.resolve({ data: [] }),
     ]);
 
-    const profileMap = new Map<string, ProfileMini>(((profiles ?? []) as ProfileMini[]).map((item) => [item.id, item]));
-    const propertyMap = new Map<string, PropertyMini>(((properties ?? []) as PropertyMini[]).map((item) => [item.id, item]));
-    const propertyNameById = new Map(
-      Array.from(propertyMap.entries()).map(([id, item]) => [id, cleanString(item.name) ?? (item.city ? `Logement à ${item.city}` : "Logement")]),
-    );
+    const profileMap = new Map<string, ProfileMini>();
+    for (const { id, first_name, last_name, company_name } of (profiles ?? []) as ProfileMini[]) {
+      profileMap.set(id, { id, first_name, last_name, company_name });
+    }
+    const propertyMap = new Map(((properties ?? []) as (PropertyMini & { owner_id: string })[])
+      .map((item) => [item.id, item]));
+    const allowedHousing = new Set(((links ?? []) as {
+      housing_id: number; owner_profile_id: string; concierge_profile_id: string;
+    }[]).map((link) => `${link.housing_id}:${link.owner_profile_id}:${link.concierge_profile_id}`));
     const housingNameById = new Map(
       (((housings ?? []) as Array<{ id: number; nom_logement?: string | null; ville?: string | null }>)).map((item) => [
         String(item.id),
@@ -245,26 +320,27 @@ export async function GET(req: NextRequest) {
       ]),
     );
 
-    const reservationStays = reservations.map((reservation) =>
-      reservationToTravelerStay({
+    const reservationStays = reservations.map((reservation) => {
+      const property = propertyMap.get(reservation.property_id ?? "");
+      const owned = property?.owner_id === reservation.owner_profile_id ? property : undefined;
+      const housingId = getHousingReferenceId({ propertyId: reservation.property_id, metadata: reservation.metadata });
+      const linked = housingId && allowedHousing.has(
+        `${housingId}:${reservation.owner_profile_id}:${reservation.concierge_profile_id}`,
+      );
+      return reservationToTravelerStay({
         reservation,
         ownerName: profileDisplayName(profileMap.get(reservation.owner_profile_id), "Propriétaire"),
-        propertyLabel:
-          getListingLabel(
-            {
-              propertyId: reservation.property_id ?? null,
-              metadata: reservation.metadata ?? null,
-            },
-            { propertyNameById, housingNameById },
-          ) ?? null,
+        propertyLabel: (linked ? housingNameById.get(housingId) : null)
+          ?? cleanString(owned?.name) ?? (owned?.city ? `Logement à ${owned.city}` : null),
         missions: missionsByReservationId.get(reservation.id) ?? [],
-      }),
-    );
+      });
+    });
 
+    const historical = legacyCounts(legacy);
     const stays = mergeDuplicateTravelerStays([
       ...reservationStays,
-      ...workflowsAndMissionsToTravelerStays({ workflows, missions }),
-    ]);
+      ...workflowsAndMissionsToTravelerStays({ workflows, missions: legacy }),
+    ]).map(stay => publicStay(stay, historical.get(stay.id) ?? counts(byId.get(stay.id))));
 
     return NextResponse.json({
       stays,
@@ -305,7 +381,7 @@ export async function PATCH(req: NextRequest) {
         .from("reservations")
         .update({ metadata: nextMetadata })
         .eq("id", stayId)
-        .select("*")
+        .select(reservationColumns)
         .single();
 
       if (updateError || !data) {
@@ -314,8 +390,8 @@ export async function PATCH(req: NextRequest) {
       }
 
       return NextResponse.json({
-        stay: reservationToTravelerStay({ reservation: data as ReservationRow, missions: [] }),
-        reservation: data,
+        stay: publicStay(reservationToTravelerStay({ reservation: data as ReservationRow, missions: [] }), counts(data)),
+        reservation: { id: data.id, status: data.status, ...counts(data) },
       });
     }
 
@@ -336,7 +412,7 @@ export async function PATCH(req: NextRequest) {
         .from("missions")
         .update({ metadata: nextMetadata })
         .eq("id", mission.id)
-        .select("id, title, description, status, priority, amount, currency, scheduled_start, scheduled_end, metadata, created_at, updated_at")
+        .select(missionColumns)
         .single<Record<string, unknown>>();
 
       if (updateError || !data) {
@@ -356,12 +432,16 @@ export async function PATCH(req: NextRequest) {
         },
       });
 
-      updated.push(toMissionRow(data));
+      updated.push({ ...toMissionRow(data), reservation_id: mission.reservation_id });
     }
 
     const workflows = groupReservationWorkflows(updated);
     const stays = workflowsAndMissionsToTravelerStays({ workflows, missions: updated });
-    return NextResponse.json({ stay: stays[0] ?? null, updated_missions: updated });
+    const first = stays[0];
+    return NextResponse.json({
+      stay: first ? publicStay(first, legacyCounts(updated).get(first.id) ?? counts()) : null,
+      updated_missions: updated.map(({ id, status }) => ({ id, status })),
+    });
   } catch (error) {
     console.error("[PATCH /api/concierge/stays] ERROR:", error);
     return NextResponse.json({ error: "Erreur serveur" }, { status: 500 });
