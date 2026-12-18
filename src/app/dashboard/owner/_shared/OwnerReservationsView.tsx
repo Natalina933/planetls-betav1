@@ -28,8 +28,10 @@ import {
   isParsedStayReady,
   isValidOptionalGuestCount,
   parsePlanningText,
+  validateStayDateRange,
   type ParsedStay,
   type ParsedValueStatus,
+  type StayDateRangeValidation,
 } from "@/app/lib/planningTextParser";
 import { normalizeStayNeed, type NeedKey } from "@/app/api/_shared/stayNeeds";
 import { Alert, AsyncState, Button, ButtonLink, Input, Select, Textarea } from "@/components/ui";
@@ -1018,6 +1020,29 @@ function getParsedValueStatusLabel(status: ParsedValueStatus) {
   }
 }
 
+function getStayDateValidationMessage(validation: StayDateRangeValidation) {
+  if (validation.valid) return "";
+  if (validation.reason === "chronology") return "Le départ doit être postérieur à l’arrivée.";
+  if (validation.reason === "invalid") return "Date invalide.";
+  return "Renseignez les dates d’arrivée et de départ.";
+}
+
+function getParsedStayDateMessage(stay: ParsedStay) {
+  if (stay.arrivalDateStatus === "invalid" || stay.departureDateStatus === "invalid") return "Date invalide.";
+  const validation = validateStayDateRange(stay.arrivalDate, stay.departureDate);
+  if (!validation.valid && validation.reason !== "missing") return getStayDateValidationMessage(validation);
+  if (stay.arrivalDateStatus === "proposed" || stay.departureDateStatus === "proposed") {
+    return "Année à confirmer.";
+  }
+  return null;
+}
+
+function getParsedDateStatusLabel(status: ParsedValueStatus) {
+  if (status === "proposed") return "Année à confirmer";
+  if (status === "invalid") return "Date invalide";
+  return getParsedValueStatusLabel(status);
+}
+
 function getGuestCountSummary(form: TravelerMissionForm) {
   if (!form.adults.trim() || !form.children.trim() || !form.hasBaby) return "Voyageurs : Non renseigné";
   if (
@@ -1651,6 +1676,11 @@ function OwnerTravelerMissionsContent() {
   }
 
   async function createMissionFromForm(input: TravelerMissionForm) {
+    const dateValidation = validateStayDateRange(input.arrivalDate, input.departureDate);
+    if (!dateValidation.valid) {
+      throw new Error(getStayDateValidationMessage(dateValidation));
+    }
+
     const context = buildOperationalContext({
       form: input,
       assignment: selectedAssignment,
@@ -1672,7 +1702,10 @@ function OwnerTravelerMissionsContent() {
     setSuccess(null);
 
     if (!isParsedStayReady(stay)) {
-      setError("Complétez le prénom et les dates requises ; confirmez ou corrigez toute année proposée avant d'envoyer ce séjour.");
+      setError(
+        getParsedStayDateMessage(stay) ??
+          "Complétez le prénom et les dates requises avant d'envoyer ce séjour.",
+      );
       return;
     }
     if (assignmentOptions.length === 0) {
@@ -1717,7 +1750,11 @@ function OwnerTravelerMissionsContent() {
       return;
     }
     if (!allParsedStaysReady) {
-      setError("Complétez chaque séjour non envoyé avant de transférer les missions restantes à la conciergerie.");
+      const incompleteStay = pendingParsedStays.find((stay) => !isParsedStayReady(stay));
+      setError(
+        (incompleteStay ? getParsedStayDateMessage(incompleteStay) : null) ??
+          "Complétez chaque séjour non envoyé avant de transférer les missions restantes à la conciergerie.",
+      );
       return;
     }
     if (assignmentOptions.length === 0) {
@@ -1766,8 +1803,9 @@ function OwnerTravelerMissionsContent() {
       setError("Renseignez au moins le nom ou prénom du voyageur.");
       return;
     }
-    if (!form.arrivalDate || !form.departureDate) {
-      setError("Renseignez les dates d'arrivée et de départ.");
+    const dateValidation = validateStayDateRange(form.arrivalDate, form.departureDate);
+    if (!dateValidation.valid) {
+      setError(getStayDateValidationMessage(dateValidation));
       return;
     }
     if (assignmentOptions.length === 0) {
@@ -2177,6 +2215,7 @@ function OwnerTravelerMissionsContent() {
                 const isComplete = isParsedStayReady(stay);
                 const isSent = Boolean(sentParsedStayIds[stay.id]);
                 const isCreating = parsedStayCreatingId === stay.id;
+                const dateIssue = getParsedStayDateMessage(stay);
                 const hasConfirmedGuestCounts =
                   (stay.adultsStatus === "explicit" || stay.adultsStatus === "inferred") &&
                   (stay.childrenStatus === "explicit" || stay.childrenStatus === "inferred") &&
@@ -2223,7 +2262,7 @@ function OwnerTravelerMissionsContent() {
                           value={stay.arrivalDate}
                           onChange={(event) => updateParsedStay(stay.id, "arrivalDate", event.target.value)}
                         />
-                        <span className={styles.meta}>{getParsedValueStatusLabel(stay.arrivalDateStatus)}</span>
+                        <span className={styles.meta}>{getParsedDateStatusLabel(stay.arrivalDateStatus)}</span>
                         {stay.arrivalDateStatus === "proposed" ? (
                           <button
                             type="button"
@@ -2241,7 +2280,7 @@ function OwnerTravelerMissionsContent() {
                           value={stay.departureDate}
                           onChange={(event) => updateParsedStay(stay.id, "departureDate", event.target.value)}
                         />
-                        <span className={styles.meta}>{getParsedValueStatusLabel(stay.departureDateStatus)}</span>
+                        <span className={styles.meta}>{getParsedDateStatusLabel(stay.departureDateStatus)}</span>
                         {stay.departureDateStatus === "proposed" ? (
                           <button
                             type="button"
@@ -2304,6 +2343,11 @@ function OwnerTravelerMissionsContent() {
                         />
                       </label>
                     </div>
+                    {dateIssue ? (
+                      <p className={styles.meta} role="alert">
+                        {dateIssue}
+                      </p>
+                    ) : null}
                     <div className={styles.parsedStayFooter}>
                       <span>{totalGuests === null ? "Voyageurs : Non renseigné" : `${totalGuests} voyageur(s)`}</span>
                       {stay.note ? <span>{stay.note}</span> : null}

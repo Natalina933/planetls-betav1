@@ -6,6 +6,7 @@ import {
   getParsedStayFormValues,
   isParsedStayReady,
   parsePlanningText,
+  validateStayDateRange,
 } from "../app/lib/planningTextParser.ts";
 
 const fallbackYear = 2026;
@@ -114,7 +115,9 @@ test("caractérisation historique actualisée en 01C: année absente proposée e
 
   const [crossYear] = parsePlanningText("Alice Martin\n28 décembre au 3 janvier", fallbackYear);
   assert.equal(crossYear.arrivalDate, "2026-12-28");
-  assert.equal(crossYear.departureDate, "2026-01-03");
+  assert.equal(crossYear.departureDate, "2027-01-03");
+  assert.equal(crossYear.arrivalDateStatus, "proposed");
+  assert.equal(crossYear.departureDateStatus, "proposed");
 
   const [iso] = parsePlanningText("Alice Martin\n2026-07-10 au 2026-07-12", fallbackYear);
   assert.equal(iso.arrivalDate, "");
@@ -254,4 +257,230 @@ test("un candidat reste non envoyable tant qu’une date obligatoire est à conf
   assert.equal(confirmed.childrenStatus, "missing");
   assert.equal(confirmed.hasBabyStatus, "missing");
   assert.equal(isParsedStayReady(confirmed), true);
+});
+
+test("DATE-01 : du 10 au 15 juillet 2027 est valide", () => {
+  const [stay] = parsePlanningText("Alice Martin\n10 au 15 juillet 2027", fallbackYear);
+
+  assert.equal(stay.arrivalDate, "2027-07-10");
+  assert.equal(stay.departureDate, "2027-07-15");
+  assert.equal(validateStayDateRange(stay.arrivalDate, stay.departureDate).valid, true);
+  assert.equal(isParsedStayReady(stay), true);
+});
+
+test("DATE-02 : le passage explicite du 28 décembre 2026 au 4 janvier 2027 est valide sans réécriture des années", () => {
+  const [stay] = parsePlanningText("Alice Martin\n28 décembre 2026 au 4 janvier 2027", fallbackYear);
+  const [nonChronologicalExplicitYears] = parsePlanningText(
+    "Alice Martin\n28 décembre 2027 au 4 janvier 2027",
+    fallbackYear,
+  );
+
+  assert.equal(stay.arrivalDate, "2026-12-28");
+  assert.equal(stay.departureDate, "2027-01-04");
+  assert.equal(validateStayDateRange(stay.arrivalDate, stay.departureDate).valid, true);
+  assert.equal(nonChronologicalExplicitYears.arrivalDate, "2027-12-28");
+  assert.equal(nonChronologicalExplicitYears.departureDate, "2027-01-04");
+  assert.deepEqual(validateStayDateRange(
+    nonChronologicalExplicitYears.arrivalDate,
+    nonChronologicalExplicitYears.departureDate,
+  ), { valid: false, reason: "chronology" });
+});
+
+test("DATE-03 : un passage décembre-janvier sans année propose deux années cohérentes à confirmer", () => {
+  const [stay] = parsePlanningText("Alice Martin\n28 décembre au 4 janvier", fallbackYear);
+
+  assert.equal(stay.arrivalDate, "2026-12-28");
+  assert.equal(stay.departureDate, "2027-01-04");
+  assert.equal(stay.arrivalDateStatus, "proposed");
+  assert.equal(stay.departureDateStatus, "proposed");
+  assert.equal(isParsedStayReady(stay), false);
+});
+
+test("DATE-04 : une année d’arrivée explicite propose l’année suivante pour le départ", () => {
+  const [stay] = parsePlanningText("Alice Martin\n28 décembre 2026 au 4 janvier", fallbackYear);
+
+  assert.equal(stay.arrivalDate, "2026-12-28");
+  assert.equal(stay.arrivalDateStatus, "explicit");
+  assert.equal(stay.departureDate, "2027-01-04");
+  assert.equal(stay.departureDateStatus, "proposed");
+  assert.equal(isParsedStayReady(stay), false);
+});
+
+test("DATE-05 : une année de départ explicite propose l’année précédente pour l’arrivée", () => {
+  const [stay] = parsePlanningText("Alice Martin\n28 décembre au 4 janvier 2027", fallbackYear);
+
+  assert.equal(stay.arrivalDate, "2026-12-28");
+  assert.equal(stay.arrivalDateStatus, "proposed");
+  assert.equal(stay.departureDate, "2027-01-04");
+  assert.equal(stay.departureDateStatus, "explicit");
+  assert.equal(isParsedStayReady(stay), false);
+});
+
+test("DATE-06 : le 31 février 2027 est invalide", () => {
+  const [stay] = parsePlanningText("Alice Martin\n31 février 2027", fallbackYear);
+
+  assert.equal(stay.arrivalDate, "");
+  assert.equal(stay.arrivalDateStatus, "invalid");
+  assert.deepEqual(validateStayDateRange("2027-02-31", "2027-03-01"), {
+    valid: false,
+    reason: "invalid",
+  });
+  assert.equal(isParsedStayReady(stay), false);
+});
+
+test("DATE-07 : le 29 février 2027 est invalide", () => {
+  const [stay] = parsePlanningText("Alice Martin\n29 février 2027", fallbackYear);
+
+  assert.equal(stay.arrivalDate, "");
+  assert.equal(stay.arrivalDateStatus, "invalid");
+  assert.deepEqual(validateStayDateRange("2027-02-29", "2027-03-01"), {
+    valid: false,
+    reason: "invalid",
+  });
+  assert.equal(isParsedStayReady(stay), false);
+});
+
+test("DATE-08 : le 29 février 2028 est valide dans une année bissextile", () => {
+  const [stay] = parsePlanningText("Alice Martin\n28 février 2028 au 29 février 2028", fallbackYear);
+
+  assert.equal(stay.arrivalDate, "2028-02-28");
+  assert.equal(stay.departureDate, "2028-02-29");
+  assert.equal(validateStayDateRange(stay.arrivalDate, stay.departureDate).valid, true);
+  assert.equal(isParsedStayReady(stay), true);
+});
+
+test("DATE-09 : le 31 avril sans année est invalide", () => {
+  const [stay] = parsePlanningText("Alice Martin\n31 avril", fallbackYear);
+
+  assert.equal(stay.arrivalDate, "");
+  assert.equal(stay.arrivalDateStatus, "invalid");
+  assert.deepEqual(validateStayDateRange("2027-04-31", "2027-05-01"), {
+    valid: false,
+    reason: "invalid",
+  });
+  assert.equal(isParsedStayReady(stay), false);
+});
+
+test("DATE-10 : une arrivée le 20 après un départ le 15 juillet est rejetée", () => {
+  const [stay] = parsePlanningText("Alice Martin\n20 au 15 juillet 2027", fallbackYear);
+
+  assert.equal(stay.arrivalDate, "2027-07-20");
+  assert.equal(stay.departureDate, "2027-07-15");
+  assert.deepEqual(validateStayDateRange(stay.arrivalDate, stay.departureDate), {
+    valid: false,
+    reason: "chronology",
+  });
+  assert.equal(isParsedStayReady(stay), false);
+});
+
+test("DATE-11 : une arrivée et un départ identiques sont rejetés", () => {
+  const [stay] = parsePlanningText("Alice Martin\n10 juillet 2027 au 10 juillet 2027", fallbackYear);
+
+  assert.deepEqual(validateStayDateRange(stay.arrivalDate, stay.departureDate), {
+    valid: false,
+    reason: "chronology",
+  });
+  assert.equal(isParsedStayReady(stay), false);
+});
+
+test("DATE-12 : l’année absente reste une proposition et ne rend pas le séjour envoyable", () => {
+  const [stay] = parsePlanningText("Alice Martin\n10 au 15 juillet", fallbackYear);
+
+  assert.equal(stay.arrivalDate, "2026-07-10");
+  assert.equal(stay.departureDate, "2026-07-15");
+  assert.equal(stay.arrivalDateStatus, "proposed");
+  assert.equal(stay.departureDateStatus, "proposed");
+  assert.equal(isParsedStayReady(stay), false);
+});
+
+test("DATE-13 : une modification manuelle relance la validation et ne contourne pas le formulaire", () => {
+  const [stay] = parsePlanningText("Alice Martin\n10 juillet 2027 au 15 juillet 2027", fallbackYear);
+  const impossibleEdit = {
+    ...stay,
+    arrivalDate: "2027-02-31",
+    arrivalDateStatus: "explicit" as const,
+  };
+  const reversedEdit = {
+    ...stay,
+    arrivalDate: "2027-07-16",
+    arrivalDateStatus: "explicit" as const,
+  };
+  const validEdit = {
+    ...stay,
+    arrivalDate: "2027-07-11",
+    arrivalDateStatus: "explicit" as const,
+  };
+
+  assert.deepEqual(validateStayDateRange(impossibleEdit.arrivalDate, impossibleEdit.departureDate), {
+    valid: false,
+    reason: "invalid",
+  });
+  assert.equal(isParsedStayReady(impossibleEdit), false);
+  assert.deepEqual(getParsedStayFormValues(impossibleEdit).arrivalDate, "");
+  assert.deepEqual(validateStayDateRange(reversedEdit.arrivalDate, reversedEdit.departureDate), {
+    valid: false,
+    reason: "chronology",
+  });
+  assert.equal(isParsedStayReady(reversedEdit), false);
+  assert.equal(isParsedStayReady(validEdit), true);
+});
+
+test("DATE-14 : confirmer une année revalide les dates et ne contourne pas la chronologie", () => {
+  const [stay] = parsePlanningText("Alice Martin\n28 décembre au 4 janvier", fallbackYear);
+  const confirmed = {
+    ...stay,
+    arrivalDateStatus: "explicit" as const,
+    departureDateStatus: "explicit" as const,
+  };
+  const confirmedButReversed = {
+    ...confirmed,
+    arrivalDate: "2027-01-04",
+    departureDate: "2026-12-28",
+  };
+
+  assert.equal(isParsedStayReady(stay), false);
+  assert.equal(isParsedStayReady(confirmed), true);
+  assert.deepEqual(validateStayDateRange(
+    confirmedButReversed.arrivalDate,
+    confirmedButReversed.departureDate,
+  ), { valid: false, reason: "chronology" });
+  assert.equal(isParsedStayReady(confirmedButReversed), false);
+});
+
+test("DATE-15 : les dates proposées ou explicites restent isolées entre voyageurs", () => {
+  const stays = parsePlanningText([
+    "Alice Martin",
+    "28 décembre au 4 janvier",
+    "Bob Durand",
+    "10 juillet 2028 au 15 juillet 2028",
+  ].join("\n"), fallbackYear);
+
+  assert.equal(stays.length, 2);
+  assert.deepEqual(
+    stays.map(({ firstName, arrivalDate, departureDate, arrivalDateStatus, departureDateStatus }) => ({
+      firstName,
+      arrivalDate,
+      departureDate,
+      arrivalDateStatus,
+      departureDateStatus,
+    })),
+    [
+      {
+        firstName: "Alice",
+        arrivalDate: "2026-12-28",
+        departureDate: "2027-01-04",
+        arrivalDateStatus: "proposed",
+        departureDateStatus: "proposed",
+      },
+      {
+        firstName: "Bob",
+        arrivalDate: "2028-07-10",
+        departureDate: "2028-07-15",
+        arrivalDateStatus: "explicit",
+        departureDateStatus: "explicit",
+      },
+    ],
+  );
+  assert.doesNotMatch(stays[0].raw, /Bob|2028/);
+  assert.doesNotMatch(stays[1].raw, /Alice|2026|2027/);
 });

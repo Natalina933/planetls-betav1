@@ -39,18 +39,48 @@ const monthNumbers: Record<string, number> = {
   décembre: 12,
 };
 
+export type StayDateRangeValidation =
+  | { valid: true }
+  | { valid: false; reason: "missing" | "invalid" | "chronology" };
+
+function getMonthNumber(month: string) {
+  const normalizedMonth = month.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "");
+  return monthNumbers[normalizedMonth] ?? monthNumbers[month.toLowerCase()];
+}
+
+function getDaysInMonth(year: number, month: number) {
+  if (month === 2) {
+    const isLeapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+    return isLeapYear ? 29 : 28;
+  }
+  return [4, 6, 9, 11].includes(month) ? 30 : 31;
+}
+
+function isValidCalendarDate(year: number, month: number, day: number) {
+  return year >= 1 && year <= 9999 && month >= 1 && month <= 12 && day >= 1 && day <= getDaysInMonth(year, month);
+}
+
 function toIsoDate(day: string, month: string | undefined, year: number) {
   if (!month) return null;
-  const normalizedMonth = month.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "");
-  const monthNumber = monthNumbers[normalizedMonth] ?? monthNumbers[month.toLowerCase()];
+  const monthNumber = getMonthNumber(month);
   const numericDay = Number(day);
-  if (!monthNumber || numericDay < 1 || numericDay > 31 || !Number.isInteger(year) || year < 1) return null;
+  if (!monthNumber || !isValidCalendarDate(year, monthNumber, numericDay)) return null;
   return `${year}-${String(monthNumber).padStart(2, "0")}-${String(numericDay).padStart(2, "0")}`;
 }
 
-function sameMonth(left: string, right: string) {
-  const normalize = (value: string) => value.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "");
-  return normalize(left) === normalize(right);
+function isValidIsoDate(value: string) {
+  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return false;
+  return isValidCalendarDate(Number(match[1]), Number(match[2]), Number(match[3]));
+}
+
+export function validateStayDateRange(arrivalDate: string, departureDate: string): StayDateRangeValidation {
+  if (!arrivalDate || !departureDate) return { valid: false, reason: "missing" };
+  if (!isValidIsoDate(arrivalDate) || !isValidIsoDate(departureDate)) {
+    return { valid: false, reason: "invalid" };
+  }
+  if (departureDate <= arrivalDate) return { valid: false, reason: "chronology" };
+  return { valid: true };
 }
 
 function splitGuestName(value: string) {
@@ -80,21 +110,31 @@ function parseDateRange(
   if (rangeMatch) {
     const [, startDay, startMonthRaw, startYearRaw, endDay, endMonthRaw, endYearRaw] = rangeMatch;
     const startMonth = startMonthRaw || endMonthRaw;
-    const monthsMatch = sameMonth(startMonth, endMonthRaw);
+    const startMonthNumber = getMonthNumber(startMonth);
+    const endMonthNumber = getMonthNumber(endMonthRaw);
+    const crossesYear = Boolean(startMonthNumber && endMonthNumber && startMonthNumber > endMonthNumber);
     const explicitStartYear = startYearRaw ? Number(startYearRaw) : undefined;
     const explicitEndYear = endYearRaw ? Number(endYearRaw) : undefined;
-    const inferredStartYear = explicitStartYear === undefined && explicitEndYear !== undefined && monthsMatch
-      ? explicitEndYear
-      : undefined;
-    const inferredEndYear = explicitEndYear === undefined && explicitStartYear !== undefined && monthsMatch
-      ? explicitStartYear
-      : undefined;
-    const arrivalYear = explicitStartYear ?? inferredStartYear ?? suggestedYear;
-    const departureYear = explicitEndYear ?? inferredEndYear ?? suggestedYear;
+    const arrivalYear =
+      explicitStartYear ??
+      (explicitEndYear !== undefined ? explicitEndYear - (crossesYear ? 1 : 0) : suggestedYear);
+    const departureYear =
+      explicitEndYear ??
+      (explicitStartYear !== undefined
+        ? explicitStartYear + (crossesYear ? 1 : 0)
+        : suggestedYear + (crossesYear ? 1 : 0));
     const arrivalYearStatus: ParsedValueStatus =
-      explicitStartYear !== undefined ? "explicit" : inferredStartYear !== undefined ? "inferred" : "proposed";
+      explicitStartYear !== undefined
+        ? "explicit"
+        : explicitEndYear !== undefined && !crossesYear
+          ? "inferred"
+          : "proposed";
     const departureYearStatus: ParsedValueStatus =
-      explicitEndYear !== undefined ? "explicit" : inferredEndYear !== undefined ? "inferred" : "proposed";
+      explicitEndYear !== undefined
+        ? "explicit"
+        : explicitStartYear !== undefined && !crossesYear
+          ? "inferred"
+          : "proposed";
     const arrivalDate = toIsoDate(startDay, startMonth, arrivalYear);
     const departureDate = toIsoDate(endDay, endMonthRaw, departureYear);
 
@@ -122,6 +162,19 @@ function parseDateRange(
       arrivalDateStatus: "missing",
       departureDate: departureDate ?? "",
       departureDateStatus: departureDate ? (yearRaw ? "explicit" : "proposed") : "invalid",
+    };
+  }
+
+  const singleDateRegex = new RegExp(`(\\d{1,2})\\s*(${monthPattern})(?:\\s*(\\d{4}))?`, "i");
+  const singleDateMatch = block.match(singleDateRegex);
+  if (singleDateMatch) {
+    const [, day, month, yearRaw] = singleDateMatch;
+    const arrivalDate = toIsoDate(day, month, yearRaw ? Number(yearRaw) : suggestedYear);
+    return {
+      arrivalDate: arrivalDate ?? "",
+      arrivalDateStatus: arrivalDate ? (yearRaw ? "explicit" : "proposed") : "invalid",
+      departureDate: "",
+      departureDateStatus: "missing",
     };
   }
 
@@ -246,21 +299,22 @@ export function isValidOptionalGuestCount(value: string) {
 }
 
 export function getParsedStayFormValues(stay: ParsedStay) {
+  const datesValid = validateStayDateRange(stay.arrivalDate, stay.departureDate).valid;
   return {
     adults: isConfirmed(stay.adultsStatus) ? stay.adults : "",
     children: isConfirmed(stay.childrenStatus) ? stay.children : "",
     hasBaby: stay.hasBabyStatus === "explicit" ? stay.hasBaby : "",
-    arrivalDate: isConfirmed(stay.arrivalDateStatus) ? stay.arrivalDate : "",
-    departureDate: isConfirmed(stay.departureDateStatus) ? stay.departureDate : "",
+    arrivalDate: datesValid && isConfirmed(stay.arrivalDateStatus) ? stay.arrivalDate : "",
+    departureDate: datesValid && isConfirmed(stay.departureDateStatus) ? stay.departureDate : "",
   };
 }
 
 export function isParsedStayReady(stay: ParsedStay) {
+  const datesValid = validateStayDateRange(stay.arrivalDate, stay.departureDate).valid;
   return Boolean(
     stay.firstName.trim() &&
-      stay.arrivalDate &&
+      datesValid &&
       isConfirmed(stay.arrivalDateStatus) &&
-      stay.departureDate &&
       isConfirmed(stay.departureDateStatus) &&
       stay.adultsStatus !== "invalid" &&
       stay.childrenStatus !== "invalid" &&
