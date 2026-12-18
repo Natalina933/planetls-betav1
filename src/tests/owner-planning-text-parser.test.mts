@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { parsePlanningText } from "../app/lib/planningTextParser.ts";
+import {
+  getGuestCountPayload,
+  getParsedStayFormValues,
+  isParsedStayReady,
+  parsePlanningText,
+} from "../app/lib/planningTextParser.ts";
 
 const fallbackYear = 2026;
 
@@ -10,7 +15,7 @@ test("texte vide ou composé uniquement d’en-têtes: aucune réservation déte
   assert.deepEqual(parsePlanningText("Airbnb\nPlanning des séjours", fallbackYear), []);
 });
 
-test("séjour simple: dates françaises, voyageurs, coordonnées et bloc source", () => {
+test("séjour simple: données détectées, bébé non mentionné inconnu, coordonnées et bloc source", () => {
   const raw = [
     "Alice Martin",
     "10 juillet au 14 juillet",
@@ -29,10 +34,15 @@ test("séjour simple: dates françaises, voyageurs, coordonnées et bloc source"
     phone: "+33 6 12 34 56 78",
     email: "alice@example.test",
     adults: "2",
+    adultsStatus: "explicit",
     children: "1",
-    hasBaby: "no",
+    childrenStatus: "explicit",
+    hasBaby: "",
+    hasBabyStatus: "missing",
     arrivalDate: "2026-07-10",
+    arrivalDateStatus: "proposed",
     departureDate: "2026-07-14",
+    departureDateStatus: "proposed",
     issueFlag: "none",
     note: "",
   });
@@ -95,10 +105,12 @@ test("adultes, enfants et présence d’un bébé explicitement mentionnés sont
   assert.equal(stay.hasBaby, "yes");
 });
 
-test("caractérisation historique à remplacer en 01C: année absente, ISO, changement d’année et dates impossibles", () => {
+test("caractérisation historique actualisée en 01C: année absente proposée et dates hors plage invalides", () => {
   const [missingYear] = parsePlanningText("Alice Martin\n10 au 12 juillet", fallbackYear);
   assert.equal(missingYear.arrivalDate, "2026-07-10");
   assert.equal(missingYear.departureDate, "2026-07-12");
+  assert.equal(missingYear.arrivalDateStatus, "proposed");
+  assert.equal(missingYear.departureDateStatus, "proposed");
 
   const [crossYear] = parsePlanningText("Alice Martin\n28 décembre au 3 janvier", fallbackYear);
   assert.equal(crossYear.arrivalDate, "2026-12-28");
@@ -109,16 +121,22 @@ test("caractérisation historique à remplacer en 01C: année absente, ISO, chan
   assert.equal(iso.departureDate, "");
 
   const [impossible] = parsePlanningText("Alice Martin\n32 février au 35 février", fallbackYear);
-  assert.equal(impossible.arrivalDate, "2026-02-32");
-  assert.equal(impossible.departureDate, "2026-02-35");
+  // Ne plus exposer des dates impossibles comme des dates ISO utilisables.
+  assert.equal(impossible.arrivalDate, "");
+  assert.equal(impossible.arrivalDateStatus, "invalid");
+  assert.equal(impossible.departureDate, "");
+  assert.equal(impossible.departureDateStatus, "invalid");
 });
 
-test("caractérisation historique à remplacer en 01C: nombres de voyageurs absents sont supposés", () => {
+test("caractérisation historique actualisée en 01C: nombres de voyageurs absents restent inconnus", () => {
   const [stay] = parsePlanningText("Alice Martin\n10 au 12 juillet", fallbackYear);
 
-  assert.equal(stay.adults, "2");
-  assert.equal(stay.children, "0");
-  assert.equal(stay.hasBaby, "no");
+  assert.equal(stay.adults, "");
+  assert.equal(stay.adultsStatus, "missing");
+  assert.equal(stay.children, "");
+  assert.equal(stay.childrenStatus, "missing");
+  assert.equal(stay.hasBaby, "");
+  assert.equal(stay.hasBabyStatus, "missing");
 });
 
 test("caractérisation historique à remplacer en 01C: un bloc répété reste un second candidat", () => {
@@ -137,4 +155,103 @@ test("caractérisation historique à remplacer en 01C: texte libre court devient
   assert.equal(stays.length, 1);
   assert.equal(stays[0].arrivalDate, "");
   assert.equal(stays[0].departureDate, "");
+});
+
+test("adultes détectés explicitement ou déduits seulement avec des données suffisantes", () => {
+  const [explicit] = parsePlanningText("Alice Martin\n2 adultes", fallbackYear);
+  assert.equal(explicit.adults, "2");
+  assert.equal(explicit.adultsStatus, "explicit");
+
+  const [zero] = parsePlanningText("Alice Martin\n0 adulte", fallbackYear);
+  assert.equal(zero.adults, "0");
+  assert.equal(zero.adultsStatus, "explicit");
+
+  const [invalid] = parsePlanningText("Alice Martin\nAdultes : inconnus", fallbackYear);
+  assert.equal(invalid.adults, "");
+  assert.equal(invalid.adultsStatus, "invalid");
+
+  const [inferred] = parsePlanningText("Alice Martin\n4 voyageurs\n1 enfant\nSans bébé", fallbackYear);
+  assert.equal(inferred.adults, "3");
+  assert.equal(inferred.adultsStatus, "inferred");
+
+  const [notInferable] = parsePlanningText("Alice Martin\n4 voyageurs", fallbackYear);
+  assert.equal(notInferable.adults, "");
+  assert.equal(notInferable.adultsStatus, "missing");
+});
+
+test("enfants absents et zéro enfant explicite restent distincts", () => {
+  const [missing] = parsePlanningText("Alice Martin\n10 au 12 juillet", fallbackYear);
+  const [zero] = parsePlanningText("Alice Martin\n0 enfant", fallbackYear);
+
+  assert.equal(missing.children, "");
+  assert.equal(missing.childrenStatus, "missing");
+  assert.equal(zero.children, "0");
+  assert.equal(zero.childrenStatus, "explicit");
+});
+
+test("présence, absence explicite et mention absente d’un bébé sont distinguées", () => {
+  const [missing] = parsePlanningText("Alice Martin\n10 au 12 juillet", fallbackYear);
+  const [absent] = parsePlanningText("Alice Martin\nSans bébé", fallbackYear);
+  const [present] = parsePlanningText("Alice Martin\n1 bébé", fallbackYear);
+  const [zero] = parsePlanningText("Alice Martin\n0 bébé", fallbackYear);
+
+  assert.deepEqual(
+    [missing.hasBaby, missing.hasBabyStatus, absent.hasBaby, absent.hasBabyStatus, present.hasBaby, present.hasBabyStatus, zero.hasBaby],
+    ["", "missing", "no", "explicit", "yes", "explicit", "no"],
+  );
+});
+
+test("année explicitement fournie détectée ; une année absente reste à confirmer", () => {
+  const [explicitYear] = parsePlanningText("Alice Martin\n10 juillet 2027 au 12 juillet 2027", fallbackYear);
+
+  assert.equal(explicitYear.arrivalDate, "2027-07-10");
+  assert.equal(explicitYear.arrivalDateStatus, "explicit");
+  assert.equal(explicitYear.departureDate, "2027-07-12");
+  assert.equal(explicitYear.departureDateStatus, "explicit");
+});
+
+test("les coordonnées absentes et le texte source restent fidèles au bloc importé", () => {
+  const raw = "Alice Martin\n10 au 12 juillet\n2 adultes";
+  const [stay] = parsePlanningText(raw, fallbackYear);
+
+  assert.equal(stay.raw, raw);
+  assert.equal(stay.phone, "");
+  assert.equal(stay.email, "");
+});
+
+test("la conversion vers le formulaire conserve les inconnues sans les remplacer par des valeurs par défaut", () => {
+  const [stay] = parsePlanningText("Alice Martin\n10 au 12 juillet", fallbackYear);
+
+  assert.deepEqual(getParsedStayFormValues(stay), {
+    adults: "",
+    children: "",
+    hasBaby: "",
+    arrivalDate: "",
+    departureDate: "",
+  });
+
+  assert.deepEqual(getGuestCountPayload("", "", ""), {
+    adultsCount: null,
+    childrenCount: null,
+    babyPresence: null,
+    infantsCount: null,
+    guestCount: null,
+  });
+  assert.deepEqual(getGuestCountPayload("2", "0", "no"), {
+    adultsCount: 2,
+    childrenCount: 0,
+    babyPresence: false,
+    infantsCount: 0,
+    guestCount: 2,
+  });
+});
+
+test("un candidat reste non envoyable tant qu’une date obligatoire est à confirmer", () => {
+  const [proposed] = parsePlanningText("Alice Martin\n10 au 12 juillet\n2 adultes", fallbackYear);
+  const [confirmed] = parsePlanningText("Alice Martin\n10 juillet 2027 au 12 juillet 2027\n2 adultes", fallbackYear);
+
+  assert.equal(isParsedStayReady(proposed), false);
+  assert.equal(confirmed.childrenStatus, "missing");
+  assert.equal(confirmed.hasBabyStatus, "missing");
+  assert.equal(isParsedStayReady(confirmed), true);
 });

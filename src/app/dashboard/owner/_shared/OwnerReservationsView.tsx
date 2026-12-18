@@ -22,7 +22,15 @@ import {
   X,
 } from "lucide-react";
 import { getCanonicalListingId } from "@/app/lib/listingReferences";
-import { parsePlanningText, type ParsedStay } from "@/app/lib/planningTextParser";
+import {
+  getGuestCountPayload,
+  getParsedStayFormValues,
+  isParsedStayReady,
+  isValidOptionalGuestCount,
+  parsePlanningText,
+  type ParsedStay,
+  type ParsedValueStatus,
+} from "@/app/lib/planningTextParser";
 import { normalizeStayNeed, type NeedKey } from "@/app/api/_shared/stayNeeds";
 import { Alert, AsyncState, Button, ButtonLink, Input, Select, Textarea } from "@/components/ui";
 import { ServiceRequestCard, type ServiceRequestCardTone, type ServiceRequestFact, type ServiceRequestMilestone } from "@/features/service-requests";
@@ -193,6 +201,18 @@ type TravelerMissionForm = {
 };
 
 type ParsedStayDraft = Partial<Omit<ParsedStay, "id" | "raw">>;
+type ParsedStayInputKey =
+  | "firstName"
+  | "lastName"
+  | "phone"
+  | "email"
+  | "adults"
+  | "children"
+  | "hasBaby"
+  | "arrivalDate"
+  | "departureDate"
+  | "issueFlag"
+  | "note";
 
 type AssignmentOption = {
   key: string;
@@ -887,6 +907,7 @@ function buildReservationPayload(form: TravelerMissionForm, context?: MissionOpe
   const requestedActions = uniqueStrings([...form.actions, ...(context?.actionValues ?? [])]);
   const internalNotes = [form.internalNotes.trim(), context?.housingInternalNotes ?? ""].filter(Boolean).join("\n\n");
   const selectedHousing = context?.housing;
+  const guestCounts = getGuestCountPayload(form.adults, form.children, form.hasBaby);
   const propertyLabel =
     cleanString(selectedHousing?.nom_logement) ||
     cleanString(selectedHousing?.ville) ||
@@ -902,10 +923,10 @@ function buildReservationPayload(form: TravelerMissionForm, context?: MissionOpe
     traveler_last_name: form.lastName.trim(),
     traveler_phone: form.phone.trim() || null,
     traveler_email: form.email.trim() || null,
-    guest_count: Number(form.adults || 0) + Number(form.children || 0) + (form.hasBaby === "yes" ? 1 : 0),
-    adults_count: Number(form.adults || 0),
-    children_count: Number(form.children || 0),
-    infants_count: form.hasBaby === "yes" ? 1 : 0,
+    guest_count: guestCounts.guestCount,
+    adults_count: guestCounts.adultsCount,
+    children_count: guestCounts.childrenCount,
+    infants_count: guestCounts.infantsCount,
     check_in_at: buildDateTime(form.arrivalDate, form.arrivalTime),
     check_out_at: buildDateTime(form.departureDate, form.departureTime),
     arrival_time_window: form.arrivalTime || null,
@@ -925,9 +946,9 @@ function buildReservationPayload(form: TravelerMissionForm, context?: MissionOpe
       guest_last_name: form.lastName.trim(),
       guest_phone: form.phone.trim(),
       guest_email: form.email.trim(),
-      guest_adults: Number(form.adults || 0),
-      guest_children: Number(form.children || 0),
-      guest_baby: form.hasBaby === "yes",
+      guest_adults: guestCounts.adultsCount,
+      guest_children: guestCounts.childrenCount,
+      guest_baby: guestCounts.babyPresence,
       guest_language: form.language,
       arrival_date: form.arrivalDate,
       departure_date: form.departureDate,
@@ -975,15 +996,39 @@ function parsedStayToForm(stay: ParsedStay, current: TravelerMissionForm): Trave
     lastName: stay.lastName,
     phone: stay.phone,
     email: stay.email,
-    adults: stay.adults,
-    children: stay.children,
-    hasBaby: stay.hasBaby,
-    arrivalDate: stay.arrivalDate,
-    departureDate: stay.departureDate,
+    ...getParsedStayFormValues(stay),
     issueFlag: stay.issueFlag,
     notes: stay.raw,
     internalNotes: stay.note,
   };
+}
+
+function getParsedValueStatusLabel(status: ParsedValueStatus) {
+  switch (status) {
+    case "explicit":
+      return "Détecté";
+    case "inferred":
+      return "Déduit avec certitude";
+    case "missing":
+      return "Non renseigné";
+    case "proposed":
+      return "À confirmer";
+    case "invalid":
+      return "Invalide";
+  }
+}
+
+function getGuestCountSummary(form: TravelerMissionForm) {
+  if (!form.adults.trim() || !form.children.trim() || !form.hasBaby) return "Voyageurs : Non renseigné";
+  if (
+    !isValidOptionalGuestCount(form.adults) ||
+    !isValidOptionalGuestCount(form.children) ||
+    (form.hasBaby !== "yes" && form.hasBaby !== "no")
+  ) {
+    return "Voyageurs : À confirmer";
+  }
+  const total = Number(form.adults) + Number(form.children) + (form.hasBaby === "yes" ? 1 : 0);
+  return `${total} voyageur(s)`;
 }
 
 function TravelerMissionCard({
@@ -1137,7 +1182,7 @@ function OwnerTravelerMissionsContent() {
     [parsedStays, parsedStayDrafts],
   );
   const validParsedStays = useMemo(
-    () => editableParsedStays.filter((stay) => stay.firstName.trim() && stay.arrivalDate && stay.departureDate),
+    () => editableParsedStays.filter(isParsedStayReady),
     [editableParsedStays],
   );
   const pendingParsedStays = useMemo(
@@ -1145,7 +1190,7 @@ function OwnerTravelerMissionsContent() {
     [editableParsedStays, sentParsedStayIds],
   );
   const validPendingParsedStays = useMemo(
-    () => pendingParsedStays.filter((stay) => stay.firstName.trim() && stay.arrivalDate && stay.departureDate),
+    () => pendingParsedStays.filter(isParsedStayReady),
     [pendingParsedStays],
   );
   const allParsedStaysReady = pendingParsedStays.length > 0 && pendingParsedStays.length === validPendingParsedStays.length;
@@ -1507,12 +1552,45 @@ function OwnerTravelerMissionsContent() {
     setForm((current) => ({ ...current, bookingPlatform: platform }));
   }
 
-  function updateParsedStay(id: string, key: keyof ParsedStayDraft, value: string) {
+  function updateParsedStay(id: string, key: ParsedStayInputKey, value: string) {
+    setParsedStayDrafts((current) => ({
+      ...current,
+      [id]: (() => {
+        const next: ParsedStayDraft = {
+          ...current[id],
+          [key]: value,
+        };
+        if (key === "adults") {
+          next.adultsStatus = value.trim()
+            ? isValidOptionalGuestCount(value)
+              ? "explicit"
+              : "invalid"
+            : "missing";
+        } else if (key === "children") {
+          next.childrenStatus = value.trim()
+            ? isValidOptionalGuestCount(value)
+              ? "explicit"
+              : "invalid"
+            : "missing";
+        } else if (key === "hasBaby") {
+          next.hasBabyStatus = value === "yes" || value === "no" ? "explicit" : "missing";
+        } else if (key === "arrivalDate") {
+          next.arrivalDateStatus = value ? "explicit" : "missing";
+        } else if (key === "departureDate") {
+          next.departureDateStatus = value ? "explicit" : "missing";
+        }
+        return next;
+      })(),
+    }));
+  }
+
+  function confirmParsedStayDate(id: string, key: "arrivalDate" | "departureDate") {
+    const statusKey = key === "arrivalDate" ? "arrivalDateStatus" : "departureDateStatus";
     setParsedStayDrafts((current) => ({
       ...current,
       [id]: {
         ...current[id],
-        [key]: value,
+        [statusKey]: "explicit",
       },
     }));
   }
@@ -1566,7 +1644,7 @@ function OwnerTravelerMissionsContent() {
     setForm((current) => parsedStayToForm(stay, current));
     openComposer("manual");
     setError(null);
-    setSuccess("Séjour chargé dans le formulaire. Relisez puis créez la mission.");
+    setSuccess("Séjour chargé. Les valeurs inconnues ou à confirmer restent vides ; complétez-les si nécessaire, puis relisez le texte source.");
     window.requestAnimationFrame(() => {
       document.getElementById("mission-voyageur-formulaire")?.scrollIntoView({ behavior: "smooth", block: "start" });
     });
@@ -1593,8 +1671,8 @@ function OwnerTravelerMissionsContent() {
     setError(null);
     setSuccess(null);
 
-    if (!stay.firstName.trim() || !stay.arrivalDate || !stay.departureDate) {
-      setError("Complétez le nom, la date d'arrivée et la date de départ avant d'envoyer ce séjour.");
+    if (!isParsedStayReady(stay)) {
+      setError("Complétez le prénom et les dates requises ; confirmez ou corrigez toute année proposée avant d'envoyer ce séjour.");
       return;
     }
     if (assignmentOptions.length === 0) {
@@ -2056,7 +2134,7 @@ function OwnerTravelerMissionsContent() {
               <p className={styles.eyebrow}>Planning Airbnb / Booking</p>
               <h2>Coller les informations reçues</h2>
               <p className={styles.meta}>
-                Collez un message comme celui envoyé à votre concierge. Les séjours complets peuvent être créés en une fois.
+                Collez un message comme celui envoyé à votre concierge. Une année proposée doit être confirmée ; les voyageurs non renseignés restent facultatifs.
               </p>
             </div>
             <Button type="button" disabled={bulkCreating || !allParsedStaysReady} onClick={createParsedMissions}>
@@ -2096,11 +2174,16 @@ function OwnerTravelerMissionsContent() {
                 <p className={styles.meta}>Les séjours détectés apparaîtront ici.</p>
               ) : null}
               {editableParsedStays.map((stay, index) => {
-                const isComplete = Boolean(stay.firstName.trim() && stay.arrivalDate && stay.departureDate);
+                const isComplete = isParsedStayReady(stay);
                 const isSent = Boolean(sentParsedStayIds[stay.id]);
                 const isCreating = parsedStayCreatingId === stay.id;
-                const totalGuests =
-                  Number(stay.adults || 0) + Number(stay.children || 0) + (stay.hasBaby === "yes" ? 1 : 0);
+                const hasConfirmedGuestCounts =
+                  (stay.adultsStatus === "explicit" || stay.adultsStatus === "inferred") &&
+                  (stay.childrenStatus === "explicit" || stay.childrenStatus === "inferred") &&
+                  stay.hasBabyStatus === "explicit";
+                const totalGuests = hasConfirmedGuestCounts
+                  ? Number(stay.adults) + Number(stay.children) + (stay.hasBaby === "yes" ? 1 : 0)
+                  : null;
                 return (
                   <article key={stay.id} className={isComplete || isSent ? styles.parsedStayCard : styles.parsedStayCardMuted}>
                     <div className={styles.parsedStayHeader}>
@@ -2115,7 +2198,7 @@ function OwnerTravelerMissionsContent() {
                         </span>
                       </div>
                       <span className={isSent || isComplete ? styles.plannedChip : styles.pendingChip}>
-                        {isSent ? "Envoyée" : isComplete ? "Complet" : "Incomplet"}
+                        {isSent ? "Envoyée" : isComplete ? "Prêt" : "À compléter"}
                       </span>
                     </div>
                     <div className={styles.parsedStayEditor}>
@@ -2140,6 +2223,16 @@ function OwnerTravelerMissionsContent() {
                           value={stay.arrivalDate}
                           onChange={(event) => updateParsedStay(stay.id, "arrivalDate", event.target.value)}
                         />
+                        <span className={styles.meta}>{getParsedValueStatusLabel(stay.arrivalDateStatus)}</span>
+                        {stay.arrivalDateStatus === "proposed" ? (
+                          <button
+                            type="button"
+                            className={styles.buttonSecondary}
+                            onClick={() => confirmParsedStayDate(stay.id, "arrivalDate")}
+                          >
+                            Confirmer l’année {stay.arrivalDate.slice(0, 4)}
+                          </button>
+                        ) : null}
                       </label>
                       <label className={styles.label}>
                         Départ
@@ -2148,29 +2241,56 @@ function OwnerTravelerMissionsContent() {
                           value={stay.departureDate}
                           onChange={(event) => updateParsedStay(stay.id, "departureDate", event.target.value)}
                         />
+                        <span className={styles.meta}>{getParsedValueStatusLabel(stay.departureDateStatus)}</span>
+                        {stay.departureDateStatus === "proposed" ? (
+                          <button
+                            type="button"
+                            className={styles.buttonSecondary}
+                            onClick={() => confirmParsedStayDate(stay.id, "departureDate")}
+                          >
+                            Confirmer l’année {stay.departureDate.slice(0, 4)}
+                          </button>
+                        ) : null}
                       </label>
                       <label className={styles.label}>
                         Adultes
+                        <span className={styles.meta}>{getParsedValueStatusLabel(stay.adultsStatus)}</span>
                         <Input
                           type="number"
                           min="0"
                           value={stay.adults}
+                          placeholder="Non renseigné"
                           onChange={(event) => updateParsedStay(stay.id, "adults", event.target.value)}
                         />
                       </label>
                       <label className={styles.label}>
                         Enfants
+                        <span className={styles.meta}>{getParsedValueStatusLabel(stay.childrenStatus)}</span>
                         <Input
                           type="number"
                           min="0"
                           value={stay.children}
+                          placeholder="Non renseigné"
                           onChange={(event) => updateParsedStay(stay.id, "children", event.target.value)}
                         />
+                      </label>
+                      <label className={styles.label}>
+                        Bébé
+                        <span className={styles.meta}>{getParsedValueStatusLabel(stay.hasBabyStatus)}</span>
+                        <Select
+                          value={stay.hasBaby}
+                          onChange={(event) => updateParsedStay(stay.id, "hasBaby", event.target.value)}
+                        >
+                          <option value="">Non renseigné</option>
+                          <option value="no">Non</option>
+                          <option value="yes">Oui</option>
+                        </Select>
                       </label>
                       <label className={styles.label}>
                         Téléphone
                         <Input
                           value={stay.phone}
+                          placeholder="Non renseigné"
                           onChange={(event) => updateParsedStay(stay.id, "phone", event.target.value)}
                         />
                       </label>
@@ -2179,12 +2299,13 @@ function OwnerTravelerMissionsContent() {
                         <Input
                           type="email"
                           value={stay.email}
+                          placeholder="Non renseigné"
                           onChange={(event) => updateParsedStay(stay.id, "email", event.target.value)}
                         />
                       </label>
                     </div>
                     <div className={styles.parsedStayFooter}>
-                      <span>{totalGuests || 1} voyageur(s)</span>
+                      <span>{totalGuests === null ? "Voyageurs : Non renseigné" : `${totalGuests} voyageur(s)`}</span>
                       {stay.note ? <span>{stay.note}</span> : null}
                       <div className={styles.parsedStayActions}>
                         <button type="button" className={styles.buttonSecondary} onClick={() => fillFormFromStay(stay)}>
@@ -2225,8 +2346,14 @@ function OwnerTravelerMissionsContent() {
                   <Input value={form.lastName} onChange={(event) => updateForm("lastName", event.target.value)} />
                 </label>
                 <label className={styles.label}>
-                  Nombre de voyageurs
-                  <Input type="number" min="0" value={form.adults} onChange={(event) => updateForm("adults", event.target.value)} />
+                  Adultes
+                  <Input
+                    type="number"
+                    min="0"
+                    value={form.adults}
+                    placeholder="Non renseigné"
+                    onChange={(event) => updateForm("adults", event.target.value)}
+                  />
                 </label>
               </div>
             </section>
@@ -2282,7 +2409,13 @@ function OwnerTravelerMissionsContent() {
                   </label>
                   <label className={styles.label}>
                     Enfants
-                    <Input type="number" min="0" value={form.children} onChange={(event) => updateForm("children", event.target.value)} />
+                    <Input
+                      type="number"
+                      min="0"
+                      value={form.children}
+                      placeholder="Non renseigné"
+                      onChange={(event) => updateForm("children", event.target.value)}
+                    />
                   </label>
                   <label className={styles.label}>
                     Plateforme
@@ -2297,6 +2430,7 @@ function OwnerTravelerMissionsContent() {
                   <label className={styles.label}>
                     Bébé
                     <Select value={form.hasBaby} onChange={(event) => updateForm("hasBaby", event.target.value)}>
+                      <option value="">Non renseigné</option>
                       <option value="no">Non</option>
                       <option value="yes">Oui</option>
                     </Select>
@@ -2392,7 +2526,7 @@ function OwnerTravelerMissionsContent() {
                 {selectedAssignment ? getAssignmentLabel(selectedAssignment) : "Logement et conciergerie à choisir"}
               </span>
               <span>{form.arrivalDate || "Arrivée à préciser"} - {form.departureDate || "Départ à préciser"}</span>
-              <span>{Number(form.adults || 0) + Number(form.children || 0) + (form.hasBaby === "yes" ? 1 : 0)} voyageur(s)</span>
+              <span>{getGuestCountSummary(form)}</span>
               <span>{form.bookingPlatform} · prise en charge à confirmer</span>
             </div>
             {hasOperationalContext ? (
