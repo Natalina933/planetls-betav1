@@ -14,7 +14,7 @@ import { insertMissionWithOptionalMetadata } from "@/app/api/_shared/missionInse
 import { recordWorkflowEvent } from "@/app/api/_shared/workflowEvents";
 import { asLooseSupabaseClient } from "@/app/api/_shared/untypedSupabase";
 import { db } from "@/app/lib/dbServer";
-import { collectHousingReferenceIds, getListingLabel } from "@/app/lib/listingReferences";
+import { collectHousingReferenceIds, getHousingReferenceId } from "@/app/lib/listingReferences";
 import type { TravelerStayMissionRow } from "@/app/lib/travelerStaySupabase";
 import { buildReservationWorkflow, type ReservationWorkflowInput } from "@/app/lib/reservationPlanningEngine";
 import { requireApiRole } from "@/server/auth/roleGuards";
@@ -49,21 +49,7 @@ type MissionInsertRow = {
   metadata?: unknown;
 };
 
-type MissionWorkflowRow = {
-  id: string;
-  reservation_id?: string | null;
-  title?: string | null;
-  description?: string | null;
-  status?: string | null;
-  priority?: string | null;
-  amount?: number | null;
-  currency?: string | null;
-  scheduled_start?: string | null;
-  scheduled_end?: string | null;
-  metadata?: unknown;
-  created_at?: string | null;
-  updated_at?: string | null;
-};
+type MissionWorkflowRow = TravelerStayMissionRow & { concierge_profile_id: string; owner_profile_id: string };
 
 function isMissingMissionReservationIdColumn(error: { code?: string; message?: string; details?: string } | null) {
   const message = `${error?.message ?? ""} ${error?.details ?? ""}`.toLowerCase();
@@ -74,10 +60,9 @@ function isMissingMissionReservationIdColumn(error: { code?: string; message?: s
 }
 
 async function loadWorkflowMissions(userId: string, role: string, limit: number) {
-  const selectWithReservationId =
-    "id, reservation_id, title, description, status, priority, amount, currency, concierge_profile_id, owner_profile_id, property_id, metadata, created_at, updated_at, scheduled_start, scheduled_end";
   const selectWithoutReservationId =
-    "id, title, description, status, priority, amount, currency, concierge_profile_id, owner_profile_id, property_id, metadata, created_at, updated_at, scheduled_start, scheduled_end";
+    "id,status,priority,concierge_profile_id,owner_profile_id,metadata,scheduled_start,scheduled_end";
+  const selectWithReservationId = `reservation_id,${selectWithoutReservationId}`;
 
   const run = async (includeReservationId: boolean) => {
     let query = dbAny
@@ -235,6 +220,82 @@ async function ensureCanonicalReservation(input: {
   return { reservation: data as ReservationRow, error: null, created: true };
 }
 
+const listColumns = [
+  "id", "owner_profile_id", "concierge_profile_id", "property_id", "channel", "external_reference",
+  "traveler_first_name", "traveler_last_name", "guest_count", "adults_count", "children_count",
+  "infants_count", "pets_count", "check_in_at", "check_out_at", "status", "metadata",
+].join(",");
+
+function listMission(mission: TravelerStayMissionRow) {
+  const metadata = mission.metadata;
+  const step = cleanString(metadata?.reservation_step) ?? cleanString(metadata?.mission_step);
+  return {
+    id: mission.id,
+    status: cleanString(mission.status),
+    priority: cleanString(mission.priority),
+    scheduled_start: cleanString(mission.scheduled_start),
+    scheduled_end: cleanString(mission.scheduled_end),
+    metadata: {
+      reservation_step: step && ["checkin", "checkout", "cleaning", "linen", "control"].includes(step) ? step : null,
+      incident_open: metadata?.incident_open === true || metadata?.issue_flag === "urgent",
+    },
+  };
+}
+
+function listWorkflow(row: ReservationRow, linked: TravelerStayMissionRow[], ownerName: string,
+  conciergeName: string, propertyLabel: string, propertyId: string | null) {
+  const missions = linked.map(listMission);
+  const flags: Record<string, boolean> = {};
+  for (const key of [
+    "arrival_time_confirmed", "access_instructions_ready", "keys_available", "linen_ready",
+    "consumables_ready", "equipment_checked", "baby_bed_requested", "baby_bed_confirmed",
+    "extra_linen_requested", "extra_linen_confirmed", "late_checkout_requested",
+    "late_checkout_confirmed", "departure_instructions_ready", "concierge_unavailable",
+  ]) {
+    const value = row.metadata?.[key];
+    if (typeof value === "boolean") flags[key] = value;
+  }
+  const guestName = [cleanString(row.traveler_first_name), cleanString(row.traveler_last_name)]
+    .filter(Boolean).join(" ") || cleanString(row.metadata?.guest_name);
+  const status = cleanString(row.status) ?? "shared";
+  const channel = cleanString(row.channel) ?? cleanString(row.metadata?.booking_platform) ?? cleanString(row.metadata?.channel);
+  // Les quantités canoniques priment, y compris zéro et null. Aucun total déduit.
+  const reservation = {
+    id: row.id, property_id: propertyId, property_label: propertyLabel,
+    owner_name: ownerName, concierge_name: conciergeName, guest_name: guestName,
+    channel, external_reference: cleanString(row.external_reference), status,
+    check_in_at: row.check_in_at, check_out_at: row.check_out_at,
+    check_in: row.check_in_at, check_out: row.check_out_at,
+    guest_count: row.guest_count ?? null, adults_count: row.adults_count ?? null,
+    children_count: row.children_count ?? null, infants_count: row.infants_count ?? null,
+    pets_count: row.pets_count ?? null, metadata: flags,
+  };
+  const stay = reservationToTravelerStay({
+    reservation: { ...row, metadata: flags }, ownerName, propertyLabel, missions,
+  });
+  return {
+    id: row.id, reservation, status, missions,
+    stay: {
+      id: row.id, reservationId: row.id, propertyLabel, ownerName, channel, status,
+      primaryTraveler: { displayName: guestName ?? "Voyageur à renseigner" },
+      guestCount: reservation.guest_count, adultCount: reservation.adults_count,
+      childCount: reservation.children_count, infantCount: reservation.infants_count,
+      petCount: reservation.pets_count, checkIn: row.check_in_at, checkOut: row.check_out_at,
+      arrivalTimeConfirmed: stay.arrivalTimeConfirmed, accessInstructionsReady: stay.accessInstructionsReady,
+      keysAvailable: stay.keysAvailable, cleaningDone: stay.cleaningDone, qualityChecked: stay.qualityChecked,
+      linenReady: stay.linenReady, consumablesReady: stay.consumablesReady, equipmentChecked: stay.equipmentChecked,
+      babyBedRequested: stay.babyBedRequested, babyBedConfirmed: stay.babyBedConfirmed,
+      extraLinenRequested: stay.extraLinenRequested, extraLinenConfirmed: stay.extraLinenConfirmed,
+      lateCheckoutRequested: stay.lateCheckoutRequested, lateCheckoutConfirmed: stay.lateCheckoutConfirmed,
+      departureInstructionsReady: stay.departureInstructionsReady, checkoutInspectionDone: stay.checkoutInspectionDone,
+      missions: stay.missions?.map(({ id, status, step, scheduledStart, scheduledEnd }) =>
+        ({ id, status, step, scheduledStart, scheduledEnd, title: "Mission du séjour" })),
+      incidents: stay.incidents?.map(({ id, status, priority }) =>
+        ({ id, status, priority, title: "Incident du séjour" })),
+    },
+  };
+}
+
 export async function GET(req: NextRequest) {
   try {
     const guard = await requireApiRole(req, RESERVATION_ROLES);
@@ -244,7 +305,7 @@ export async function GET(req: NextRequest) {
     const limitParam = Number(url.searchParams.get("limit") ?? "80");
     const limit = Number.isFinite(limitParam) ? Math.min(Math.max(limitParam, 1), 200) : 80;
 
-    let reservationQuery = dbAny.from("reservations").select("*").order("check_in_at", { ascending: true }).limit(limit);
+    let reservationQuery = dbAny.from("reservations").select(listColumns).order("check_in_at", { ascending: true }).limit(limit);
     if (role !== "admin" && role !== "super_admin") {
       reservationQuery = reservationQuery.eq("concierge_profile_id", userId);
     }
@@ -260,13 +321,16 @@ export async function GET(req: NextRequest) {
     }
 
     const reservations = (reservationData ?? []) as ReservationRow[];
-    const missions = (missionData ?? []) as TravelerStayMissionRow[];
-    const reservationIds = new Set(reservations.map((item) => item.id));
+    const missions = missionData ?? [];
+    const byId = new Map(reservations.map((item) => [item.id, item]));
     const missionsByReservationId = new Map<string, TravelerStayMissionRow[]>();
 
     for (const mission of missions) {
       const reservationId = getReservationMissionKey(mission);
-      if (!reservationId || !reservationIds.has(reservationId)) continue;
+      if (!reservationId) continue;
+      const parent = byId.get(reservationId);
+      if (!parent || mission.concierge_profile_id !== parent.concierge_profile_id ||
+          mission.owner_profile_id !== parent.owner_profile_id) continue;
       missionsByReservationId.set(reservationId, [...(missionsByReservationId.get(reservationId) ?? []), mission]);
     }
 
@@ -279,23 +343,31 @@ export async function GET(req: NextRequest) {
     );
     const numericHousingIds = housingIds.filter((id) => /^\d+$/.test(id)).map((id) => Number(id));
 
-    const [{ data: profiles }, { data: properties }, { data: housings }] = await Promise.all([
+    const [{ data: profiles }, { data: properties }, { data: housings }, { data: links }] = await Promise.all([
       profileIds.length
-        ? dbAny.from("profiles").select("id,first_name,last_name,company_name,username,email").in("id", profileIds)
+        ? dbAny.from("profiles").select("id,first_name,last_name,company_name").in("id", profileIds)
         : Promise.resolve({ data: [] }),
       propertyIds.length
-        ? dbAny.from("properties").select("id,name,city").in("id", propertyIds)
+        ? dbAny.from("properties").select("id,name,city,owner_id").in("id", propertyIds)
         : Promise.resolve({ data: [] }),
       numericHousingIds.length
         ? dbAny.from("housing").select("id,nom_logement,ville").in("id", numericHousingIds)
         : Promise.resolve({ data: [] }),
+      numericHousingIds.length
+        ? dbAny.from("housing_collaborations").select("housing_id,owner_profile_id,concierge_profile_id")
+            .in("housing_id", numericHousingIds)
+        : Promise.resolve({ data: [] }),
     ]);
 
-    const profileMap = new Map<string, ProfileMini>(((profiles ?? []) as ProfileMini[]).map((item) => [item.id, item]));
-    const propertyMap = new Map<string, PropertyMini>(((properties ?? []) as PropertyMini[]).map((item) => [item.id, item]));
-    const propertyNameById = new Map(
-      Array.from(propertyMap.entries()).map(([id, item]) => [id, cleanString(item.name) ?? (item.city ? `Logement à ${item.city}` : "Logement")]),
-    );
+    const profileMap = new Map<string, ProfileMini>();
+    for (const { id, first_name, last_name, company_name } of (profiles ?? []) as ProfileMini[]) {
+      profileMap.set(id, { id, first_name, last_name, company_name });
+    }
+    const propertyMap = new Map(((properties ?? []) as (PropertyMini & { owner_id: string })[])
+      .map((item) => [item.id, item]));
+    const allowedHousing = new Set(((links ?? []) as {
+      housing_id: number; owner_profile_id: string; concierge_profile_id: string;
+    }[]).map((link) => `${link.housing_id}:${link.owner_profile_id}:${link.concierge_profile_id}`));
     const housingNameById = new Map(
       (((housings ?? []) as Array<{ id: number; nom_logement?: string | null; ville?: string | null }>)).map((item) => [
         String(item.id),
@@ -308,32 +380,17 @@ export async function GET(req: NextRequest) {
         const reservationMissions = missionsByReservationId.get(reservation.id) ?? [];
         const ownerName = profileDisplayName(profileMap.get(reservation.owner_profile_id), "Propriétaire");
         const conciergeName = profileDisplayName(profileMap.get(reservation.concierge_profile_id), "Conciergerie");
-        const propertyLabel =
-          getListingLabel(
-            {
-              propertyId: reservation.property_id ?? null,
-              metadata: reservation.metadata ?? null,
-            },
-            { propertyNameById, housingNameById },
-          ) ?? "Logement à renseigner";
-
-        return {
-          id: reservation.id,
-          reservation: {
-            ...reservation,
-            owner_name: ownerName,
-            concierge_name: conciergeName,
-            property_label: propertyLabel,
-          },
-          stay: reservationToTravelerStay({
-            reservation,
-            ownerName,
-            propertyLabel,
-            missions: reservationMissions,
-          }),
-          missions: reservationMissions,
-          status: cleanString(reservation.status) ?? "shared",
-        };
+        const property = propertyMap.get(reservation.property_id ?? "");
+        const owned = property?.owner_id === reservation.owner_profile_id ? property : undefined;
+        const housingId = getHousingReferenceId({ propertyId: reservation.property_id, metadata: reservation.metadata });
+        const linked = housingId && allowedHousing.has(
+          `${housingId}:${reservation.owner_profile_id}:${reservation.concierge_profile_id}`,
+        );
+        const propertyLabel = (linked ? housingNameById.get(housingId) : null)
+          ?? cleanString(owned?.name) ?? (owned?.city ? `Logement à ${owned.city}` : null)
+          ?? cleanString(reservation.metadata?.property_label) ?? cleanString(reservation.metadata?.housing_label)
+          ?? "Logement à renseigner";
+        return listWorkflow(reservation, reservationMissions, ownerName, conciergeName, propertyLabel, owned?.id ?? null);
       }),
     });
   } catch (error) {
