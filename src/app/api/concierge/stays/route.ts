@@ -10,7 +10,7 @@ import {
 } from "@/app/api/_shared/reservations";
 import { asLooseSupabaseClient } from "@/app/api/_shared/untypedSupabase";
 import { db } from "@/app/lib/dbServer";
-import { buildTravelerStayDashboard, normalizeTravelerStayStatus, type TravelerStayInput } from "@/app/lib/travelerStayCenter";
+import { buildTravelerStayDashboard, normalizeExplicitStayTime, normalizeTravelerStayStatus, type TravelerStayInput } from "@/app/lib/travelerStayCenter";
 import {
   isRecord,
   mergeDuplicateTravelerStays,
@@ -28,7 +28,7 @@ const dbAny = asLooseSupabaseClient(db);
 const reservationColumns = [
   "id", "owner_profile_id", "concierge_profile_id", "property_id", "channel", "traveler_first_name",
   "traveler_last_name", "guest_count", "adults_count", "children_count", "infants_count", "pets_count",
-  "check_in_at", "check_out_at", "arrival_time_window", "status", "metadata", "created_at", "updated_at",
+  "check_in_at", "check_out_at", "arrival_time_window", "departure_time_window", "status", "metadata", "created_at", "updated_at",
 ].join(",");
 // Le titre et la description servent à reconnaître les anciennes missions sans liaison.
 const missionColumns = "id,owner_profile_id,concierge_profile_id,title,description,status,priority,scheduled_start,scheduled_end,metadata,created_at,updated_at";
@@ -62,6 +62,8 @@ function publicStay(stay: TravelerStayInput, totals: ReturnType<typeof counts>) 
     guestCount: totals.guest_count, adultCount: totals.adults_count, childCount: totals.children_count,
     infantCount: totals.infants_count, petCount: totals.pets_count,
     checkIn: stay.checkIn, checkOut: stay.checkOut, messagesCount: quantity(stay.messagesCount),
+    arrivalTimeWindow: normalizeExplicitStayTime(stay.arrivalTimeWindow),
+    departureTimeWindow: normalizeExplicitStayTime(stay.departureTimeWindow),
     arrivalTimeConfirmed: Boolean(stay.arrivalTimeConfirmed || cleanString(stay.estimatedArrivalTime)),
     accessInstructionsReady: Boolean(stay.accessInstructionsReady || cleanString(stay.accessCode)),
     keysAvailable: stay.keysAvailable, cleaningDone: stay.cleaningDone, qualityChecked: stay.qualityChecked,

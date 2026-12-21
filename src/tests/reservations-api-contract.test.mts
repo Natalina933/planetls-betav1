@@ -107,7 +107,7 @@ test("owner list returns only permitted rows and list fields, including for admi
   assert.doesNotMatch(JSON.stringify(items), /private|0600000000/);
 });
 
-test("formulaire propriétaire → payload → POST : quantités conservées et refus avant écriture", async () => {
+test("formulaire propriétaire → payload → POST : quantités conservées et refus avant écriture", async (t) => {
   // Exécuter les fonctions pures du composant sans monter React ni charger les services du navigateur.
   const view = ts.createSourceFile("view.tsx", read("../app/dashboard/owner/_shared/OwnerReservationsView.tsx"),
     ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
@@ -179,6 +179,30 @@ test("formulaire propriétaire → payload → POST : quantités conservées et 
     assert.equal((await post({ ...payload, children_count: value })).status, 400);
   }
   assert.equal(inserted.length, 5);
+  const context = {
+    housing: { nom_logement: "Maison fictive" },
+    quoteServiceLabels: ["Ménage du logement"],
+    housingServiceLabels: ["Ménage du logement · Sur demande"],
+    actionValues: ["cleaning", "cleaning", "linen"],
+    missionBrief: "Ménage proposé sur demande, sans commande pour ce séjour.",
+  };
+  for (const [name, actions, expected] of [
+    ["ménage proposé dans le devis et le logement mais non commandé", ["checkout"], ["checkout"]],
+    ["ménage confirmé une seule fois avec les autres prestations confirmées", ["checkout", "cleaning", "cleaning", "groceries"], ["checkout", "cleaning", "groceries"]],
+  ] as const) {
+    await t.test(name, async () => {
+      const note = "Les voyageurs apportent leur propre linge de lit.";
+      const shared = ui.buildReservationPayload({ ...manual, actions: [...actions], notes: note }, context);
+      assert.deepEqual(shared.metadata.requested_actions, [...expected]);
+      assert.deepEqual(shared.metadata.source_quote_services, context.quoteServiceLabels);
+      assert.deepEqual(shared.metadata.source_housing_services, context.housingServiceLabels);
+      assert.ok(shared.owner_notes.includes(note));
+      assert.equal((await post(shared)).status, 201);
+      const stored = inserted.at(-1)!;
+      assert.deepEqual((stored.metadata as Record<string, unknown>).requested_actions, [...expected]);
+      assert.ok(String(stored.owner_notes).includes(note));
+    });
+  }
 });
 
 test("owner reservations API exposes list and create on the canonical table", () => {

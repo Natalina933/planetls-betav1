@@ -5,9 +5,19 @@ import {
   buildTravelerStay,
   buildTravelerStayDashboard,
   normalizeTravelerStayStatus,
+  normalizeExplicitStayTime,
 } from "../app/lib/travelerStayCenter.ts";
 
 const NOW = new Date("2026-07-12T10:00:00.000Z");
+
+test("l’heure explicite distingue absence, minuit et heure ordinaire sans inférer l’horodatage", () => {
+  for (const value of [undefined, null, "", "  ", "2026-12-25T00:00:00Z", "24:00", "16:75", true]) {
+    assert.equal(normalizeExplicitStayTime(value), null);
+  }
+  assert.equal(normalizeExplicitStayTime("00:00"), "00:00");
+  assert.equal(normalizeExplicitStayTime("16:30"), "16:30");
+  assert.equal(normalizeExplicitStayTime("10:15:00"), "10:15");
+});
 
 test("normalizes traveler stay statuses from external values", () => {
   assert.equal(normalizeTravelerStayStatus("ready"), "ready_for_arrival");

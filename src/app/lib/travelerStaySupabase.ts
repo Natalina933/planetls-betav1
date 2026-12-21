@@ -24,6 +24,8 @@ export type TravelerStayReservationWorkflow = {
     guest_name?: unknown;
     check_in?: unknown;
     check_out?: unknown;
+    arrival_time_window?: unknown;
+    departure_time_window?: unknown;
     guest_count?: unknown;
     adults_count?: unknown;
     children_count?: unknown;
@@ -144,6 +146,10 @@ export function workflowToTravelerStay(workflow: TravelerStayReservationWorkflow
     petCount: numberValue(metadata.guest_pets),
     checkIn,
     checkOut,
+    arrivalTimeWindow: reservation.arrival_time_window !== undefined
+      ? stringValue(reservation.arrival_time_window) : stringValue(metadata.arrival_time_window) ?? stringValue(metadata.arrival_time),
+    departureTimeWindow: reservation.departure_time_window !== undefined
+      ? stringValue(reservation.departure_time_window) : stringValue(metadata.departure_time_window) ?? stringValue(metadata.departure_time),
     arrivalTimeConfirmed: boolValue(metadata.arrival_time_confirmed),
     estimatedArrivalTime: stringValue(metadata.estimated_arrival_time),
     accessInstructionsReady: boolValue(metadata.access_instructions_ready),
@@ -216,6 +222,8 @@ export function missionToTravelerStay(mission: TravelerStayMissionRow): StayWith
     petCount: numberValue(metadata.guest_pets),
     checkIn: stringValue(metadata.check_in) ?? mission.scheduled_start,
     checkOut: stringValue(metadata.check_out) ?? mission.scheduled_end,
+    arrivalTimeWindow: stringValue(metadata.arrival_time_window) ?? stringValue(metadata.arrival_time),
+    departureTimeWindow: stringValue(metadata.departure_time_window) ?? stringValue(metadata.departure_time),
     arrivalTimeConfirmed: boolValue(metadata.arrival_time_confirmed),
     estimatedArrivalTime: stringValue(metadata.estimated_arrival_time),
     accessInstructionsReady: boolValue(metadata.access_instructions_ready),
@@ -256,6 +264,8 @@ export function mergeDuplicateTravelerStays(stays: StayWithInfants[]) {
       adultCount: existing.adultCount ?? stay.adultCount,
       childCount: existing.childCount ?? stay.childCount,
       infantCount: existing.infantCount ?? stay.infantCount,
+      arrivalTimeWindow: existing.arrivalTimeWindow !== undefined ? existing.arrivalTimeWindow : stay.arrivalTimeWindow,
+      departureTimeWindow: existing.departureTimeWindow !== undefined ? existing.departureTimeWindow : stay.departureTimeWindow,
       missions: [...(existing.missions ?? []), ...(stay.missions ?? [])],
       incidents: [...(existing.incidents ?? []), ...(stay.incidents ?? [])],
       primaryTraveler: existing.primaryTraveler?.displayName !== "Voyageur à renseigner" ? existing.primaryTraveler : stay.primaryTraveler,

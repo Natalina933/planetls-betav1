@@ -160,6 +160,10 @@ export function reservationToTravelerStay(input: {
     petCount: cleanNumber(reservation.pets_count) ?? cleanNumber(metadata.guest_pets),
     checkIn: cleanString(reservation.check_in_at),
     checkOut: cleanString(reservation.check_out_at),
+    arrivalTimeWindow: reservation.arrival_time_window !== undefined
+      ? cleanString(reservation.arrival_time_window) : cleanString(metadata.arrival_time_window) ?? cleanString(metadata.arrival_time),
+    departureTimeWindow: reservation.departure_time_window !== undefined
+      ? cleanString(reservation.departure_time_window) : cleanString(metadata.departure_time_window) ?? cleanString(metadata.departure_time),
     arrivalTimeConfirmed: cleanBoolean(metadata.arrival_time_confirmed),
     estimatedArrivalTime: cleanString(metadata.estimated_arrival_time) ?? cleanString(reservation.arrival_time_window),
     accessInstructionsReady: cleanBoolean(metadata.access_instructions_ready),

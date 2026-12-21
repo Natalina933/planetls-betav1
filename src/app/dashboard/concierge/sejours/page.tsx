@@ -21,6 +21,7 @@ import {
   TRAVELER_STAY_STATUS_LABELS,
   buildTravelerStay,
   buildTravelerStayDashboard,
+  normalizeExplicitStayTime,
   type TravelerStay,
   type TravelerStayInput,
   type TravelerStayStatus,
@@ -84,16 +85,15 @@ const STATUS_TONE: Record<TravelerStayStatus, string> = {
   incident_open: "danger",
 };
 
-function formatDateTime(value: string | null | undefined) {
+function formatDateTime(value: string | null | undefined, explicitTime: string | null | undefined) {
   if (!value) return "À planifier";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "À planifier";
-  return new Intl.DateTimeFormat("fr-FR", {
+  const dateLabel = new Intl.DateTimeFormat("fr-FR", {
     day: "2-digit",
     month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
   }).format(date);
+  return `${dateLabel} · ${normalizeExplicitStayTime(explicitTime) ?? "Horaire à confirmer"}`;
 }
 
 function takeoverErrorMessage(data: ReservationPatchResponse) {
@@ -177,11 +177,11 @@ function StayCard({ stay }: { stay: TravelerStay }) {
       <dl className={styles.cardFacts}>
         <div>
           <dt>Arrivée</dt>
-          <dd>{formatDateTime(stay.checkIn)}</dd>
+          <dd>{formatDateTime(stay.checkIn, stay.arrivalTimeWindow)}</dd>
         </div>
         <div>
           <dt>Départ</dt>
-          <dd>{formatDateTime(stay.checkOut)}</dd>
+          <dd>{formatDateTime(stay.checkOut, stay.departureTimeWindow)}</dd>
         </div>
         <div>
           <dt>Voyageurs</dt>
@@ -462,8 +462,8 @@ export default function ConciergeTravelerStaysPage() {
                         <strong>{stay.propertyLabel}</strong>
                         <span>{stay.channel || "Canal a renseigner"}</span>
                       </td>
-                      <td>{formatDateTime(stay.checkIn)}</td>
-                      <td>{formatDateTime(stay.checkOut)}</td>
+                      <td>{formatDateTime(stay.checkIn, stay.arrivalTimeWindow)}</td>
+                      <td>{formatDateTime(stay.checkOut, stay.departureTimeWindow)}</td>
                       <td>
                         <ProgressBar value={stay.preparation.completion} />
                         <small>{stay.preparation.completion}%</small>
@@ -501,10 +501,12 @@ export default function ConciergeTravelerStaysPage() {
                 <div>
                   <span>Arrivée</span>
                   <strong>{formatDate(selectedStay.checkIn)}</strong>
+                  <span>{normalizeExplicitStayTime(selectedStay.arrivalTimeWindow) ?? "Horaire à confirmer"}</span>
                 </div>
                 <div>
                   <span>Départ</span>
                   <strong>{formatDate(selectedStay.checkOut)}</strong>
+                  <span>{normalizeExplicitStayTime(selectedStay.departureTimeWindow) ?? "Horaire à confirmer"}</span>
                 </div>
                 <div>
                   <span>Missions</span>

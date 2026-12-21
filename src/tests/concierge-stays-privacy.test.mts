@@ -33,7 +33,7 @@ const mission = {
   metadata: { reservation_workflow: true, reservation_step: "cleaning", access_code: forbidden },
 };
 type Row = Record<string, unknown>;
-async function call(userId = "a", stayId = "", role = "concierge", legacy = false, params = "") {
+async function call(userId = "a", stayId = "", role = "concierge", legacy = false, params = "", timeRows: Row[] = []) {
   const tables: Record<string, Row[]> = {
     reservations: [
       base,
@@ -41,6 +41,7 @@ async function call(userId = "a", stayId = "", role = "concierge", legacy = fals
       { ...base, id: "early", check_in_at: "2030-05-01", guest_count: 4, infants_count: 2,
         property_id: "foreign", metadata: { housing_id: 7 } },
       { ...base, id: "zero", infants_count: 0, children_count: null, guest_count: null, check_in_at: "2030-07-01" },
+      ...timeRows,
     ],
     missions: [
       { ...mission, metadata: { ...mission.metadata, reservation_workflow_id: "r" } },
@@ -230,4 +231,28 @@ test("STAY-14 tri, limites, filtre d’incidents et statut opérationnel", async
   const limited = await call("a", "", "concierge", false, "?limit=1");
   assert.equal(limited.json.stays[0].id, "early");
   assert.equal(limited.find("zero"), undefined);
+});
+
+test("STAY-15 arrivée et départ : heures absentes, minuit explicite et horaires ordinaires restent distincts", async () => {
+  const cases = [
+    ["sans-heures", null, null],
+    ["minuit", "00:00", "00:00"],
+    ["ordinaires", "16:30", "10:15"],
+    ["arrivee-seule", "00:00", null],
+    ["depart-seul", null, "10:15"],
+    ["invalide", forbidden, forbidden],
+  ] as const;
+  const rows = cases.map(([id, arrival, departure]) => ({
+    ...base, id, check_in_at: "2026-12-24T23:00:00.000Z", check_out_at: "2026-12-26T23:00:00.000Z",
+    arrival_time_window: arrival, departure_time_window: departure,
+    metadata: { ...base.metadata, arrival_time: "23:59", departure_time: "23:58" },
+  }));
+  const { find } = await call("a", "", "concierge", false, "", rows);
+  for (const [id, arrival, departure] of cases) {
+    const stay = find(id);
+    assert.equal(stay.arrivalTimeWindow, arrival === forbidden ? null : arrival);
+    assert.equal(stay.departureTimeWindow, departure === forbidden ? null : departure);
+    assert.equal(stay.checkIn, "2026-12-24T23:00:00.000Z");
+    assert.equal(stay.checkOut, "2026-12-26T23:00:00.000Z");
+  }
 });

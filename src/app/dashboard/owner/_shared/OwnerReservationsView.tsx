@@ -946,7 +946,8 @@ function reservationToMissionRow(reservation: OwnerReservationApiRow): MissionRo
 }
 
 function buildReservationPayload(form: TravelerMissionForm, context?: MissionOperationalContext) {
-  const requestedActions = uniqueStrings([...form.actions, ...(context?.actionValues ?? [])]);
+  // Le contexte reste informatif : seules les prestations confirmées dans le formulaire sont commandées.
+  const requestedActions = uniqueStrings(form.actions);
   const internalNotes = [form.internalNotes.trim(), context?.housingInternalNotes ?? ""].filter(Boolean).join("\n\n");
   const selectedHousing = context?.housing;
   const guestCounts = getGuestCountPayload({

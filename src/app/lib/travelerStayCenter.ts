@@ -69,6 +69,9 @@ export type TravelerStayInput = {
   petCount?: number | null;
   checkIn?: string | null;
   checkOut?: string | null;
+  /** Heures explicites, distinctes des horodatages qui peuvent coder une date seule à minuit. */
+  arrivalTimeWindow?: string | null;
+  departureTimeWindow?: string | null;
   arrivalTimeConfirmed?: boolean | null;
   estimatedArrivalTime?: string | null;
   accessInstructionsReady?: boolean | null;
@@ -143,6 +146,12 @@ export type TravelerStayDashboard = {
 };
 
 const ONE_DAY = 24 * 60 * 60 * 1000;
+
+export function normalizeExplicitStayTime(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const match = /^([01]\d|2[0-3]):([0-5]\d)(?::[0-5]\d(?:\.\d+)?)?$/.exec(value.trim());
+  return match ? `${match[1]}:${match[2]}` : null;
+}
 
 function parseDate(value: string | null | undefined) {
   if (!value) return null;

@@ -8,6 +8,23 @@ import {
   workflowsAndMissionsToTravelerStays,
 } from "../app/lib/travelerStaySupabase.ts";
 
+test("les horaires explicites historiques restent distincts des dates, y compris après fusion", () => {
+  const mission = { id: "mission-horaires", scheduled_start: "2026-12-25T00:00:00Z", scheduled_end: "2026-12-27T00:00:00Z",
+    metadata: { reservation_workflow: true, reservation_workflow_id: "stay-horaires", arrival_time: "00:00", departure_time: "10:15" } };
+  const legacy = missionToTravelerStay(mission);
+  assert.equal(legacy.arrivalTimeWindow, "00:00");
+  assert.equal(legacy.departureTimeWindow, "10:15");
+  const workflow = workflowToTravelerStay({ id: "stay-horaires", reservation: {
+    arrival_time_window: null, departure_time_window: "00:00",
+  }, missions: [mission] });
+  const [merged] = mergeDuplicateTravelerStays([workflow, legacy]);
+  assert.equal(merged.arrivalTimeWindow, null);
+  assert.equal(merged.departureTimeWindow, "00:00");
+  const unknown = missionToTravelerStay({ ...mission, metadata: { reservation_workflow: true } });
+  assert.equal(unknown.arrivalTimeWindow, null);
+  assert.equal(unknown.departureTimeWindow, null);
+});
+
 test("maps reservation workflow metadata to traveler stay input", () => {
   const stay = workflowToTravelerStay({
     id: "reservation-1",
