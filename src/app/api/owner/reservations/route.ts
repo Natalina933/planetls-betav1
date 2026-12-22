@@ -13,6 +13,8 @@ import { asLooseSupabaseClient } from "@/app/api/_shared/untypedSupabase";
 import { db } from "@/app/lib/dbServer";
 import { collectHousingReferenceIds, getHousingReferenceId, getListingLabel } from "@/app/lib/listingReferences";
 import { requireApiRole } from "@/server/auth/roleGuards";
+import { continuousAuthorization, requiresSignedContract } from "@/app/api/_shared/continuousAuthorization";
+import { normalizeStayNeed, STAY_NEED_SERVICE_SLUGS } from "@/app/api/_shared/stayNeeds";
 import { collaborationLifecycle } from "@/app/api/_shared/collaborationLifecycle";
 import { validateGuestCounts } from "@/app/lib/planningTextParser";
 
@@ -205,7 +207,7 @@ export async function POST(req: NextRequest) {
 
     const { data: collaboration, error: collaborationError } = await dbAny
       .from("housing_collaborations")
-      .select("id,housing_id,owner_profile_id,concierge_profile_id,status,scope,ends_on")
+      .select("id,housing_id,owner_profile_id,concierge_profile_id,status,scope,ends_on,quote_id,service_request_id")
       .eq("id", collaborationId)
       .maybeSingle();
 
@@ -227,7 +229,20 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const { data: contract } = await dbAny
+    const continuous = requiresSignedContract(collaboration);
+    const permission = continuous ? await continuousAuthorization(dbAny, collaboration) : null;
+    if (continuous) {
+      const actions = metadata.requested_actions ?? [];
+      if (!permission || !Array.isArray(actions) || (actions.length === 0
+        ? !permission.serviceState("admin_booking_management")
+        : actions.some(action => {
+          const need = normalizeStayNeed(action);
+          return !need || !permission.serviceState(STAY_NEED_SERVICE_SLUGS[need]);
+        }))) {
+        return NextResponse.json({ error: "Partage non autorisé par le contrat en vigueur." }, { status: 403 });
+      }
+    }
+    const { data: contract } = permission ? { data: { id: permission.contractId } } : await dbAny
       .from("services_contracts")
       .select("id")
       .eq("collaboration_id", collaboration.id)

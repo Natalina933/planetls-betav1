@@ -8,6 +8,7 @@ import ts from "typescript";
 import { finalizeAcceptedQuoteWorkflow } from "../app/api/_shared/acceptedQuoteWorkflow.ts";
 import { upsertAcceptedHousingCollaboration } from "../app/api/_shared/housingCollaboration.ts";
 import { addCollaborationIntervention } from "../app/api/_shared/collaborationInterventions.ts";
+import { authorizeMissionCreation } from "../app/api/_shared/missionCreationAuthorization.ts";
 import { requestCollaborationTermination } from "../app/api/_shared/collaborationTermination.ts";
 import type { LooseSupabaseClient } from "../app/api/_shared/untypedSupabase.ts";
 
@@ -89,7 +90,7 @@ class Query {
   then(resolve: (value: unknown) => unknown, reject?: (error: unknown) => unknown) { return this.result().then(resolve, reject); }
 }
 const finalize = (db: Memory, actorId = owner) => finalizeAcceptedQuoteWorkflow({ db: db.client(), quoteId: qid, actorProfileId: actorId });
-async function activate(db: Memory) {
+async function acceptContinuous(db: Memory) {
   const result = await finalize(db);
   assert.equal(result.continuous, true);
   return upsertAcceptedHousingCollaboration({ db: db.client(), housingId: 42, ownerProfileId: owner,
@@ -99,17 +100,46 @@ const order = (overrides: Row = {}) => ({ collaborationId: cid, actorId: owner,
   operationId: "88888888-8888-4888-8888-888888888888", serviceSlug: "linen_change",
   start: "2026-11-19T12:00:00Z", end: "2026-11-19T13:00:00Z", ...overrides });
 
-test("continu : activation sans dates, sans mission ni facture, périmètre complet et reprise sans réactivation", async () => {
+function signedContract(db: Memory) {
+  db.tables.housing_collaborations[0].status = "active";
+  db.tables.services_contracts = [{ id: "contract", collaboration_id: cid }];
+  const version = {
+    id: "v1", contract_id: "contract", version_number: 1, status: "signed",
+    proposed_owner_id: owner, proposed_concierge_id: concierge,
+    owner_accepted_by: owner, concierge_accepted_by: concierge,
+    owner_accepted_at: "2020-01-01", concierge_accepted_at: "2020-01-01",
+    conditions: {
+      mode: "A_LA_CARTE",
+      duration: { kind: "INDETERMINEE", startsOn: "2020-01-01", endsOn: null, noticeDays: 30 },
+      services: ["CHECK_IN", "CHECK_OUT", "MENAGE", "LINGE"].map(code => ({
+        code, state: "SUR_DEMANDE", pricing: { type: "INCLUS" },
+      })),
+    },
+  };
+  db.tables.services_contract_versions = [version];
+  db.tables.contract_version_signatures = [
+    { contract_version_id: version.id, signer_role: "owner", signer_profile_id: owner },
+    { contract_version_id: version.id, signer_role: "concierge", signer_profile_id: concierge },
+  ];
+  return version;
+}
+
+async function activate(db: Memory) {
+  await acceptContinuous(db);
+  signedContract(db);
+}
+
+test("continu : attente du contrat sans dates, sans mission ni facture, périmètre complet et reprise sans réactivation", async () => {
   const db = new Memory(true);
-  await activate(db); await activate(db);
+  await acceptContinuous(db); await acceptContinuous(db);
   assert.equal(db.tables.housing_collaborations.length, 1);
   const collaboration = db.tables.housing_collaborations[0];
-  assert.equal(collaboration.status, "active");
+  assert.equal(collaboration.status, "pending_handover");
   assert.equal(collaboration.starts_on, null); assert.equal(collaboration.ends_on, null);
   assert.deepEqual(collaboration.scope.operational_service_slugs, ["guest_checkin", "guest_checkout", "cleaning_turnover", "linen_change"]);
   assert.equal(db.tables.missions.length, 0); assert.equal(db.tables.invoices.length, 0);
   collaboration.status = "ended";
-  await activate(db);
+  await acceptContinuous(db);
   assert.equal(collaboration.status, "ended");
 });
 
@@ -198,6 +228,7 @@ function loader(db: Memory, actor = owner, role = "owner") {
   const cache = new Map<string, Row>();
   const load = (name: string, parent = path.join(root, "src")): Row => {
     if (name === "next/server") return { NextResponse: { json: (data: unknown, init?: ResponseInit) => Response.json(data, init) } };
+    if (name === "@/app/api/_shared/workflowEvents") return { recordWorkflowEvent: async () => {} };
     if (name === "@/app/lib/dbServer") return { db };
     if (name === "@/server/auth/roleGuards") return { requireApiRole: async (_req: unknown, roles: Set<string>) => roles.has(role)
       ? { ok: true, auth: { userId: actor, role } } : { ok: false, response: Response.json({}, { status: 403 }) } };
@@ -214,12 +245,80 @@ function loader(db: Memory, actor = owner, role = "owner") {
   return load;
 }
 
+test("continu : le partage et les interventions exigent la même version signée et applicable", async () => {
+  const db = new Memory(true);
+  await acceptContinuous(db);
+  const route = loader(db)("@/app/api/owner/reservations/route");
+  const link = db.tables.housing_collaborations[0];
+  const share = (actions = ["checkin"]) => route.POST({ json: async () => ({
+    collaboration_id: cid, concierge_profile_id: concierge, property_id: "42",
+    guest_count: 2, adults_count: 2, check_in_at: "2027-01-01", check_out_at: "2027-01-03",
+    metadata: { housing_id: "42", requested_actions: actions },
+  }) });
+  async function denied(status = 403) {
+    assert.equal((await share()).status, status);
+    await assert.rejects(addCollaborationIntervention(db.client(), order()), /pas active|Contrat/);
+    assert.equal(db.tables.reservations.length, 1);
+    assert.equal(db.tables.missions.length, 0);
+  }
+  await denied(400);
+  link.status = "active";
+  await denied();
+  link.scope.activation_basis = "accepted_quote";
+  await denied();
+  const version = signedContract(db);
+  for (const status of ["ready_to_sign", "signing"]) {
+    version.status = status;
+    await denied();
+  }
+  version.status = "signed";
+  const signatures = db.tables.contract_version_signatures;
+  signatures[1].signer_profile_id = third;
+  await denied();
+  signatures[1].signer_profile_id = concierge;
+  signatures[1].contract_version_id = "other";
+  await denied();
+  signatures[1].contract_version_id = version.id;
+  db.fail = { table: "contract_version_signatures", op: "read" };
+  assert.equal((await share()).status, 403);
+  const savedServices = version.conditions.services;
+  version.conditions.services = savedServices.filter(service => service.code === "MENAGE");
+  assert.equal((await share()).status, 403);
+  await assert.rejects(addCollaborationIntervention(db.client(), order()), /périmètre/);
+  version.conditions.services = savedServices;
+  version.conditions.duration.startsOn = "2999-01-01";
+  await denied();
+  version.conditions.duration.startsOn = "2020-01-01";
+  for (const status of ["scheduled", "paused", "ended"]) {
+    link.status = status;
+    await denied(400);
+  }
+  link.status = "active";
+  db.tables.housing[0].proprietaire.owner_profile_id = third;
+  await denied();
+  db.tables.housing[0].proprietaire.owner_profile_id = owner;
+  assert.equal((await share(["courses"])).status, 403);
+  assert.equal((await share([])).status, 403);
+  const generic = await authorizeMissionCreation({ db: db.client(), actorProfileId: owner,
+    actorRole: "owner", conciergeProfileId: concierge, ownerProfileId: owner, propertyId: "42",
+    reservationId: null, metadata: { collaboration_id: cid } });
+  assert.equal(generic.ok, false);
+  assert.equal((await share()).status, 201);
+  assert.equal(db.tables.reservations.at(-1)?.contract_id, "contract");
+  assert.equal(db.tables.invoices.length, 0);
+});
+
 test("séjour ultérieur : quatre interventions explicites et distinctes, reprise et refus inter-comptes/terminé", async () => {
   const db = new Memory(true); await activate(db);
   const helper = loader(db)("@/app/api/_shared/stayMissionAssignments");
   const reservation = db.tables.reservations[0];
   const assignments = ["checkin", "checkout", "cleaning", "linen"].map(need => ({ need, collaboration_id: cid }));
   const invoke = () => helper.createOrReuseStayMissions({ db: db.client(), reservation, body: { assignments } });
+  const version = db.tables.services_contract_versions[0];
+  version.status = "signing";
+  assert.equal((await invoke()).ok, false);
+  assert.equal(db.tables.missions.length, 0);
+  version.status = "signed";
   assert.equal((await invoke()).ok, true); assert.equal((await invoke()).ok, true);
   assert.equal(db.tables.missions.length, 4);
   assert.notEqual(db.tables.missions[0].scheduled_start, db.tables.missions[1].scheduled_start);

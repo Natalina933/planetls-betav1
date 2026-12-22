@@ -117,7 +117,18 @@ test("après échéance : commande dédiée, affectation de séjour et mission g
 });
 
 test("pendant le préavis : commandes permises ; demandes ponctuelles indépendantes inchangées", async () => {
-  const db = new TerminationDb(); await requestCollaborationTermination(db.client(), ID, OWNER);
+  const db = new TerminationDb();
+  const version = agreedVersion(db, 30, { conditions: {
+    mode: "A_LA_CARTE",
+    duration: { kind: "INDETERMINEE", startsOn: "2020-01-02", endsOn: null, noticeDays: 30 },
+    services: [{ code: "LINGE", state: "SUR_DEMANDE", pricing: { type: "INCLUS" } }],
+  } });
+  db.tables.contract_version_signatures = [
+    { contract_version_id: version.id, signer_role: "owner", signer_profile_id: OWNER },
+    { contract_version_id: version.id, signer_role: "concierge", signer_profile_id: CONCIERGE },
+  ];
+  await requestCollaborationTermination(db.client(), ID, OWNER);
+  assert.equal(db.row().scope.termination_request.state, "notice");
   const mission = await addCollaborationIntervention(db.client(), { collaborationId: ID, actorId: OWNER,
     operationId: "during-notice", serviceSlug: "linen_change", start: "2026-11-01T12:00:00Z", end: "2026-11-01T13:00:00Z" });
   assert.ok(mission.id);

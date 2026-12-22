@@ -1,4 +1,5 @@
 import { getHousingReferenceId } from "../../lib/listingReferences.ts";
+import { requiresSignedContract } from "./continuousAuthorization.ts";
 import { collaborationLifecycle } from "./collaborationLifecycle.ts";
 
 import type { LooseSupabaseClient } from "./untypedSupabase";
@@ -95,7 +96,9 @@ async function loadActiveHousingCollaboration(input: {
   }
 
   const { data, error } = await query.maybeSingle<CollaborationRow>();
-  return { collaboration: data && collaborationLifecycle(data).canCreateInterventions ? data : null, error };
+  // La saisie libre ne prouve ni le service contractuel ni la commande.
+  // Les collaborations continues passent par les routes dédiées aux interventions et séjours.
+  return { collaboration: data && !requiresSignedContract(data) && collaborationLifecycle(data).canCreateInterventions ? data : null, error };
 }
 
 async function hasOwnerConciergeRelation(input: {
@@ -205,7 +208,7 @@ export async function authorizeMissionCreation(input: MissionCreationAuthorizati
       .eq("id", collaborationId).maybeSingle<CollaborationRow>();
     if (result.error) return deny(500, "Impossible de vérifier la collaboration.");
     const row = result.data;
-    if (!row || !collaborationLifecycle(row).canCreateInterventions || row.concierge_profile_id !== input.conciergeProfileId
+    if (!row || requiresSignedContract(row) || !collaborationLifecycle(row).canCreateInterventions || row.concierge_profile_id !== input.conciergeProfileId
       || (input.ownerProfileId && row.owner_profile_id !== input.ownerProfileId)
       || (input.actorRole === "owner" && row.owner_profile_id !== input.actorProfileId)) return forbidden();
   }
@@ -241,7 +244,7 @@ export async function authorizeMissionCreation(input: MissionCreationAuthorizati
     const linked = await input.db.from("housing_collaborations").select("id,status,scope,ends_on,owner_profile_id,concierge_profile_id")
       .eq("id", stayCollaborationId).maybeSingle<CollaborationRow>();
     if (linked.error) return deny(500, "Impossible de vérifier la collaboration du séjour.");
-    if (!linked.data || !collaborationLifecycle(linked.data).canCreateInterventions
+    if (!linked.data || requiresSignedContract(linked.data) || !collaborationLifecycle(linked.data).canCreateInterventions
       || linked.data.owner_profile_id !== reservation.owner_profile_id
       || linked.data.concierge_profile_id !== reservation.concierge_profile_id) return forbidden();
   }

@@ -244,7 +244,7 @@ function assertNoHousingEffects(db: MemoryDb) {
   }]);
 }
 
-test("continu : les deux routes d’acceptation activent sans mission, sans facture et sans doublon", async () => {
+test("continu : les deux routes préparent la contractualisation sans mission, sans facture et sans doublon", async () => {
   for (const kind of ["accept", "select"] as const) {
     const { db, call } = setup(kind, { stayScoped: false });
     const housingBefore = structuredClone(db.tables.housing);
@@ -254,7 +254,7 @@ test("continu : les deux routes d’acceptation activent sans mission, sans fact
       const response = await call();
       assert.equal(response.status, 200, JSON.stringify(await response.clone().json()));
       const payload = await response.json() as Row;
-      assert.equal(asRow(payload.accepted_workflow).collaboration_status, "active");
+      assert.equal(asRow(payload.accepted_workflow).collaboration_status, "pending_handover");
       assert.equal(asRow(payload.accepted_workflow).mission_id, null);
       assert.equal(asRow(payload.accepted_workflow).invoice_id, null);
     }

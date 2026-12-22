@@ -5,6 +5,8 @@ import ts from "typescript";
 import * as reservations from "../app/api/_shared/reservations.ts";
 import * as listingReferences from "../app/lib/listingReferences.ts";
 import * as parser from "../app/lib/planningTextParser.ts";
+import * as authorization from "../app/api/_shared/continuousAuthorization.ts";
+import * as needs from "../app/api/_shared/stayNeeds.ts";
 import * as lifecycle from "../app/api/_shared/collaborationLifecycle.ts";
 import { isUuidLike } from "../app/dashboard/owner/missions/missionPartnerUtils.ts";
 
@@ -55,6 +57,8 @@ test("owner list returns only permitted rows and list fields, including for admi
     "@/app/lib/dbServer": { db },
     "@/app/lib/listingReferences": listingReferences,
     "@/app/lib/planningTextParser": parser,
+    "@/app/api/_shared/continuousAuthorization": authorization,
+    "@/app/api/_shared/stayNeeds": needs,
     "@/app/api/_shared/collaborationLifecycle": {},
     "./apiAuth": { getApiAuthContext: async () => identity },
   };
@@ -139,6 +143,8 @@ test("formulaire propriétaire → payload → POST : quantités conservées et 
     "@/app/api/_shared/reservations": reservations,
     "@/app/api/_shared/workflowEvents": { recordWorkflowEvent: async () => {} },
     "@/app/api/_shared/untypedSupabase": { asLooseSupabaseClient: () => db },
+    "@/app/api/_shared/continuousAuthorization": authorization,
+    "@/app/api/_shared/stayNeeds": needs,
     "@/app/api/_shared/collaborationLifecycle": lifecycle,
     "@/app/lib/dbServer": { db },
     "@/app/lib/listingReferences": listingReferences,

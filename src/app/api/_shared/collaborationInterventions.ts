@@ -1,5 +1,5 @@
 import type { LooseSupabaseClient } from "./untypedSupabase.ts";
-import { agreedServiceSlugs, isContinuousCollaboration } from "./continuousCollaboration.ts";
+import { continuousAuthorization } from "./continuousAuthorization.ts";
 import { commercialObjectId } from "../../../features/concierge-commercial/server/requestCommercialGuard.ts";
 import { PLANETLS_SERVICE_TARGET } from "../../lib/planetlsServiceCatalogTarget.ts";
 import { collaborationLifecycle } from "./collaborationLifecycle.ts";
@@ -19,26 +19,11 @@ export async function addCollaborationIntervention(db: LooseSupabaseClient, inpu
   const collaboration = collaborationResult.data;
   if (!collaboration) throw new CollaborationInterventionError("Collaboration introuvable.", 404);
   if (!collaborationLifecycle(collaboration).canCreateInterventions) throw new CollaborationInterventionError("Cette collaboration n’est pas active ou sa résiliation a pris effet.", 409);
-  const [quoteResult, requestResult, housingResult] = await Promise.all([
-    db.from("quotes").select("*").eq("id", collaboration.quote_id).maybeSingle(),
-    db.from("service_requests").select("*").eq("id", collaboration.service_request_id).maybeSingle(),
-    db.from("housing").select("id,proprietaire").eq("id", collaboration.housing_id).maybeSingle(),
-  ]);
-  if ([quoteResult, requestResult, housingResult].some(r => r.error)) throw new CollaborationInterventionError("Accord commercial indisponible.", 500);
-  const quote = quoteResult.data, request = requestResult.data, housing = housingResult.data;
-  const ownerKeys = ["owner_profile_id", "owner_id", "proprietaire_id", "id", "userId", "profile_id"];
-  const owners = ownerKeys.map(key => housing?.proprietaire?.[key]).filter(value => value != null && value !== "");
-  if (!quote || quote.status !== "accepted" || quote.owner_profile_id !== input.actorId
-    || quote.concierge_profile_id !== collaboration.concierge_profile_id
-    || !request || request.owner_profile_id !== input.actorId || quote.service_request_id !== request.id
-    || request.metadata?.selected_quote_id !== quote.id || !isContinuousCollaboration(request)
-    || !owners.length || owners.some(owner => owner !== input.actorId)) {
-    throw new CollaborationInterventionError("Références de collaboration incohérentes.", 409);
-  }
+  const authorization = await continuousAuthorization(db, collaboration);
+  if (!authorization) throw new CollaborationInterventionError("Contrat signé et en vigueur requis.", 409);
+  const { quote, request } = authorization;
   const service = PLANETLS_SERVICE_TARGET.find(entry => entry.slug === input.serviceSlug && entry.kind === "service");
-  if (!service || !agreedServiceSlugs(request).includes(input.serviceSlug)
-    || !Array.isArray(collaboration.scope?.operational_service_slugs)
-    || !collaboration.scope.operational_service_slugs.includes(input.serviceSlug)) {
+  if (!service || !authorization.serviceState(input.serviceSlug)) {
     throw new CollaborationInterventionError("Prestation absente du périmètre convenu.", 400);
   }
   const start = new Date(input.start), end = new Date(input.end);

@@ -4,7 +4,7 @@ import { normalizeStayNeed, SERVICE_CODES, type NeedKey } from "@/app/api/_share
 import type { LooseSupabaseClient } from "@/app/api/_shared/untypedSupabase";
 import { getHousingReferenceId } from "@/app/lib/listingReferences";
 import { commercialObjectId } from "@/features/concierge-commercial/server/requestCommercialGuard";
-import { agreedServiceSlugs, isContinuousCollaboration } from "./continuousCollaboration.ts";
+import { continuousAuthorization, requiresSignedContract } from "./continuousAuthorization.ts";
 import { STAY_NEED_SERVICE_SLUGS } from "./stayNeeds.ts";
 import { stayOperationTiming } from "./stayOperationTiming.ts";
 import { collaborationLifecycle } from "./collaborationLifecycle.ts";
@@ -142,10 +142,18 @@ export async function createOrReuseStayMissions(input: {
     return { ok: false, error: "Collaboration active invalide pour ce séjour.", status: 400 };
   }
 
-  const { data: contractData, error: contractError } = await input.db
+  const permissions = new Map<string, NonNullable<Awaited<ReturnType<typeof continuousAuthorization>>>>();
+  for (const link of collaborations.values()) {
+    if (!requiresSignedContract(link)) continue;
+    const permission = await continuousAuthorization(input.db, link);
+    if (!permission) return { ok: false, error: "Contrat signé et en vigueur requis.", status: 409 };
+    permissions.set(link.id, permission);
+  }
+  const otherIds = uniqueCollaborationIds.filter(id => !permissions.has(id));
+  const { data: contractData, error: contractError } = otherIds.length ? await input.db
     .from("services_contracts")
     .select("id,collaboration_id")
-    .in("collaboration_id", uniqueCollaborationIds);
+    .in("collaboration_id", otherIds) : { data: [], error: null };
 
   if (contractError) return { ok: false, error: "Impossible de vérifier les contrats.", status: 500 };
 
@@ -178,26 +186,10 @@ export async function createOrReuseStayMissions(input: {
     const collaboration = collaborations.get(assignment.collaborationId)!;
     const contract = contracts.get(collaboration.id);
     const version = contract ? versionByContract.get(contract.id) ?? null : null;
-    let serviceState = getServiceState(version, assignment.need);
-    if (!contract && collaboration.scope?.continuous_collaboration === true) {
-      const quoteResult = await input.db.from("quotes").select("id,status,owner_profile_id,concierge_profile_id,service_request_id")
-        .eq("id", collaboration.quote_id).maybeSingle();
-      const requestResult = await input.db.from("service_requests").select("id,owner_profile_id,requested_services,metadata")
-        .eq("id", collaboration.service_request_id).maybeSingle();
-      const quote = quoteResult.data;
-      const request = requestResult.data;
-      if (quoteResult.error || requestResult.error) return { ok: false, error: "Accord commercial indisponible.", status: 500 };
-      if (quote?.status === "accepted" && quote.owner_profile_id === collaboration.owner_profile_id
-        && quote.concierge_profile_id === collaboration.concierge_profile_id
-        && quote.service_request_id === request?.id && request?.owner_profile_id === collaboration.owner_profile_id
-        && request?.metadata?.selected_quote_id === quote.id && isContinuousCollaboration(request)
-        && agreedServiceSlugs(request).includes(STAY_NEED_SERVICE_SLUGS[assignment.need])
-        && Array.isArray(collaboration.scope.operational_service_slugs)
-        && collaboration.scope.operational_service_slugs.includes(STAY_NEED_SERVICE_SLUGS[assignment.need])) {
-        // Scope alone never grants automatic interventions or signs a contract.
-        serviceState = "SUR_DEMANDE";
-      }
-    }
+    const permission = permissions.get(collaboration.id);
+    const serviceState = permission
+      ? permission.serviceState(STAY_NEED_SERVICE_SLUGS[assignment.need])
+      : getServiceState(version, assignment.need);
 
     if (!serviceIsAllowed(serviceState, assignment.need, explicitNeeds)) {
       return { ok: false, error: `Service ${assignment.need} non autorisé par cette collaboration.`, status: 400 };
