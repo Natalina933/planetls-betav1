@@ -54,7 +54,7 @@ test("recette fictive : recherche → devis → contrat → partage explicite du
           json = { reservation };
         } else json = { reservations: reservation ? [reservation] : [] };
       } else if (path === "/api/concierge/stays") {
-        json = { stays: reservation ? [{ id: reservation.id, reservationId: reservation.id, propertyLabel: reservation.property_label, ownerName: "Camille fictive", primaryTraveler: { displayName: `${reservation.traveler_first_name} ${reservation.traveler_last_name}` }, guestCount: reservation.guest_count, adultCount: reservation.adults_count, checkIn: reservation.check_in_at, checkOut: reservation.check_out_at, arrivalTimeWindow: reservation.arrival_time_window, departureTimeWindow: reservation.departure_time_window, status: "to_prepare", extraLinenRequested: false, missions: [] }] : [] };
+        json = { stays: reservation ? [{ id: reservation.id, reservationId: reservation.id, propertyLabel: reservation.property_label, ownerName: "Camille fictive", primaryTraveler: { displayName: `${reservation.traveler_first_name} ${reservation.traveler_last_name}` }, guestCount: reservation.guest_count, adultCount: reservation.adults_count, childCount: reservation.children_count, infantCount: reservation.infants_count, checkIn: reservation.check_in_at, checkOut: reservation.check_out_at, arrivalTimeWindow: reservation.arrival_time_window, departureTimeWindow: reservation.departure_time_window, status: "to_prepare", extraLinenRequested: false, missions: [] }] : [] };
       } else if (path === "/api/reservations/stay-fiction" && !write) json = { reservation, timeline: [] };
       else if (path === "/api/service-requests") {
         if (write) {
@@ -127,9 +127,20 @@ test("recette fictive : recherche → devis → contrat → partage explicite du
   }
   const owner = await browser.newContext({ baseURL: origin, serviceWorkers: "block", locale: "fr-FR", timezoneId: "Europe/Paris" });
   const concierge = await browser.newContext({ baseURL: origin, serviceWorkers: "block", locale: "fr-FR", timezoneId: "Europe/Paris" });
+  owner.setDefaultNavigationTimeout(180_000); concierge.setDefaultNavigationTimeout(180_000);
   await persona(owner, "owner"); await persona(concierge, "concierge");
   const page = await owner.newPage(); const desk = await concierge.newPage();
   page.setDefaultTimeout(30_000); desk.setDefaultTimeout(30_000);
+  page.setDefaultNavigationTimeout(180_000); desk.setDefaultNavigationTimeout(180_000);
+  async function openOwnerForm() {
+    // Next dev peut recharger cet onglet pendant la compilation de l’écran concierge.
+    // Sur desktop, la barre latérale s’ouvre après hydratation du tableau de bord.
+    await page.locator(".dashboard-main.with-sidebar")
+      .getByRole("button", { name: "Prévenir la conciergerie", exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    return dialog;
+  }
   async function checkTimes(arrival: string, departure: string, traveler: string, tag: string) {
     for (const width of [1440, 390]) {
       await desk.setViewportSize({ width, height: 900 });
@@ -140,7 +151,7 @@ test("recette fictive : recherche → devis → contrat → partage explicite du
       const departureField = width === 1440 ? display.getByRole("cell").nth(3) : display.locator("dd").nth(1);
       for (const [field, date, time] of [[arrivalField, "25 déc.", arrival], [departureField, "27 déc.", departure]] as const) {
         await expect(field).toContainText(date);
-        await expect(field).toContainText(time || "Horaire à confirmer");
+        await expect(field).toContainText(time || "Non renseigné");
         if (!time) await expect(field).not.toContainText(/\d{2}:\d{2}/);
       }
       await display.scrollIntoViewIfNeeded();
@@ -149,7 +160,7 @@ test("recette fictive : recherche → devis → contrat → partage explicite du
       for (const [label, date, time] of [["Arrivée", "25 déc. 2026", arrival], ["Départ", "27 déc. 2026", departure]] as const) {
         const field = detail.getByText(label, { exact: true }).first().locator("..");
         await expect(field).toContainText(date);
-        await expect(field).toContainText(time || "Horaire à confirmer");
+        await expect(field).toContainText(time || "Non renseigné");
         if (!time) await expect(field).not.toContainText(/\d{2}:\d{2}/);
       }
     }
@@ -208,6 +219,8 @@ test("recette fictive : recherche → devis → contrat → partage explicite du
       expect(mutations.length).toBe(beforeAttempt);
       expect(reservation).toBeNull();
       await beforeActivation.close();
+      // Reprendre le devis depuis les données simulées après la compilation des réservations.
+      await page.goto("/dashboard/owner/devis");
       await page.getByRole("button", { name: "Consulter / préparer les conditions", exact: true }).click();
     });
     await test.step("Conditions à la carte, accords bilatéraux et deux signatures", async () => {
@@ -232,8 +245,7 @@ test("recette fictive : recherche → devis → contrat → partage explicite du
     });
     await test.step("Saisie puis partage explicite : deux adultes du 25 au 27 décembre", async () => {
       await page.goto("/dashboard/owner/reservations");
-      await page.getByRole("button", { name: "Prévenir la conciergerie", exact: true }).click();
-      const dialog = page.getByRole("dialog");
+      const dialog = await openOwnerForm();
       await dialog.getByLabel("Prénom", { exact: true }).fill("Alex");
       await dialog.getByLabel("Nom", { exact: true }).fill("Fictif");
       await dialog.getByLabel(/^Total voyageurs/).fill("2");
@@ -272,16 +284,15 @@ test("recette fictive : recherche → devis → contrat → partage explicite du
       await expect(desk.getByText("Les voyageurs apportent leur propre linge de lit.")).toBeVisible();
       await expect(desk.getByText(/25 déc/).first()).toBeVisible();
       await expect(desk.getByText(/27 déc/).first()).toBeVisible();
-      await expect(desk.getByRole("table").getByText("2 voyageur(s)", { exact: true })).toBeVisible();
+      await expect(desk.getByRole("table").getByText("2 adultes", { exact: true })).toBeVisible();
       expect(reservation!.adults_count).toBe(2);
       await checkTimes("", "", "Alex Fictif", "heures-absentes");
-      await expect.soft(desk.getByText(/\b2 adultes\b|\badultes\s*:?\s*2\b/i), "Le détail concierge doit permettre de distinguer deux adultes du seul total voyageurs").toBeVisible({ timeout: 3_000 });
+      await expect.soft(desk.getByRole("complementary", { name: "Détail séjour" }).getByText(/\b2 adultes\b|\badultes\s*:?\s*2\b/i), "Le détail concierge doit permettre de distinguer deux adultes du seul total voyageurs").toBeVisible({ timeout: 3_000 });
       await desk.screenshot({ path: testInfo.outputPath("reception-concierge.png"), fullPage: true });
       expect(mutations.some(item => /linen|artisan|invoices\/from|missions/.test(item.path))).toBe(false);
     });
     await test.step("Ménage commandé explicitement : une seule occurrence, autre prestation et linge préservés", async () => {
-      await page.getByRole("button", { name: "Prévenir la conciergerie", exact: true }).click();
-      const dialog = page.getByRole("dialog");
+      const dialog = await openOwnerForm();
       await dialog.getByLabel("Prénom", { exact: true }).fill("Sam");
       await dialog.getByLabel("Nom", { exact: true }).fill("Fictif");
       await dialog.getByLabel(/^Total voyageurs/).fill("2");
@@ -295,6 +306,7 @@ test("recette fictive : recherche → devis → contrat → partage explicite du
       await expect(dialog.getByText("Ménage du logement · Sur demande", { exact: true })).toBeVisible();
       await dialog.locator("summary").filter({ hasText: "Ajouter des détails opérationnels" }).click();
       await dialog.getByRole("button", { name: "Check-in", exact: true }).click();
+      await dialog.getByRole("button", { name: "Check-in", exact: true }).click();
       await dialog.getByRole("button", { name: "Check-out", exact: true }).click();
       await dialog.getByRole("button", { name: "Ménage", exact: true }).click();
       const beforeShare = mutations.length;
@@ -303,7 +315,7 @@ test("recette fictive : recherche → devis → contrat → partage explicite du
       expect(mutations.slice(beforeShare).map(item => item.path)).toEqual(["/api/owner/reservations"]);
       const sent = mutations[beforeShare].body;
       const metadata = sent.metadata as Record<string, unknown>;
-      expect(metadata.requested_actions).toEqual(["checkout", "cleaning"]);
+      expect(metadata.requested_actions).toEqual(["checkin", "checkout", "cleaning"]);
       expect((metadata.requested_actions as string[]).filter(action => action === "cleaning")).toHaveLength(1);
       expect(metadata.source_quote_services).toContain("Ménage du logement");
       expect(metadata.source_housing_services).toContain("Ménage du logement · Sur demande");
@@ -322,8 +334,7 @@ test("recette fictive : recherche → devis → contrat → partage explicite du
         ["arrivee-seule", "00:00", ""],
         ["depart-seul", "", "10:15"],
       ]) {
-        await page.getByRole("button", { name: "Prévenir la conciergerie", exact: true }).click();
-        const dialog = page.getByRole("dialog");
+        const dialog = await openOwnerForm();
         await dialog.getByLabel("Prénom", { exact: true }).fill("Horaire");
         await dialog.getByLabel("Nom", { exact: true }).fill(tag);
         await dialog.getByLabel(/^Total voyageurs/).fill("2");
