@@ -6,6 +6,7 @@ import {
   buildTravelerStayDashboard,
   normalizeTravelerStayStatus,
   normalizeExplicitStayTime,
+  formatTravelerGuestComposition,
 } from "../app/lib/travelerStayCenter.ts";
 
 const NOW = new Date("2026-07-12T10:00:00.000Z");
@@ -17,6 +18,15 @@ test("l’heure explicite distingue absence, minuit et heure ordinaire sans inf�
   assert.equal(normalizeExplicitStayTime("00:00"), "00:00");
   assert.equal(normalizeExplicitStayTime("16:30"), "16:30");
   assert.equal(normalizeExplicitStayTime("10:15:00"), "10:15");
+});
+
+test("la composition voyageurs distingue le détail connu du simple total", () => {
+  assert.equal(formatTravelerGuestComposition({ adultCount: 2, guestCount: 2 }), "2 adultes");
+  assert.equal(formatTravelerGuestComposition({ adultCount: 2, childCount: 1, infantCount: 2 }), "2 adultes, 1 enfant, 2 bébés");
+  assert.equal(formatTravelerGuestComposition({ adultCount: 1, childCount: 0, infantCount: 0 }), "1 adulte");
+  assert.equal(formatTravelerGuestComposition({ guestCount: 1 }), "1 voyageur");
+  assert.equal(formatTravelerGuestComposition({ guestCount: 4 }), "4 voyageurs");
+  assert.equal(formatTravelerGuestComposition({}), "Effectif à confirmer");
 });
 
 test("normalizes traveler stay statuses from external values", () => {

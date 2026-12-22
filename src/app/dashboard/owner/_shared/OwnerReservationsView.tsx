@@ -372,7 +372,8 @@ const statusOptions = [
 
 function buildDateTime(date: string, time: string) {
   if (!date) return null;
-  const parsed = new Date(`${date}T${time || "00:00"}`);
+  if (!time) return date;
+  const parsed = new Date(`${date}T${time}`);
   return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
 }
 

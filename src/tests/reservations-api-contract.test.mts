@@ -189,6 +189,7 @@ test("formulaire propriétaire → payload → POST : quantités conservées et 
   for (const [name, actions, expected] of [
     ["ménage proposé dans le devis et le logement mais non commandé", ["checkout"], ["checkout"]],
     ["ménage confirmé une seule fois avec les autres prestations confirmées", ["checkout", "cleaning", "cleaning", "groceries"], ["checkout", "cleaning", "groceries"]],
+    ["accueil et départ confirmés ensemble", ["checkin", "checkout"], ["checkin", "checkout"]],
   ] as const) {
     await t.test(name, async () => {
       const note = "Les voyageurs apportent leur propre linge de lit.";

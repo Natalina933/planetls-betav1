@@ -22,6 +22,7 @@ import {
   buildTravelerStay,
   buildTravelerStayDashboard,
   normalizeExplicitStayTime,
+  formatTravelerGuestComposition,
   type TravelerStay,
   type TravelerStayInput,
   type TravelerStayStatus,
@@ -93,7 +94,7 @@ function formatDateTime(value: string | null | undefined, explicitTime: string |
     day: "2-digit",
     month: "short",
   }).format(date);
-  return `${dateLabel} · ${normalizeExplicitStayTime(explicitTime) ?? "Horaire à confirmer"}`;
+  return `${dateLabel} · ${normalizeExplicitStayTime(explicitTime) ?? "Non renseigné"}`;
 }
 
 function takeoverErrorMessage(data: ReservationPatchResponse) {
@@ -185,7 +186,7 @@ function StayCard({ stay }: { stay: TravelerStay }) {
         </div>
         <div>
           <dt>Voyageurs</dt>
-          <dd>{stay.guestCount ?? stay.adultCount ?? "À renseigner"}</dd>
+          <dd>{formatTravelerGuestComposition(stay)}</dd>
         </div>
       </dl>
       <ProgressBar value={stay.preparation.completion} />
@@ -456,7 +457,7 @@ export default function ConciergeTravelerStaysPage() {
                     <tr key={stay.id} className={selectedStay?.id === stay.id ? styles.rowActive : ""} onClick={() => setSelectedId(stay.id)}>
                       <td>
                         <strong>{stay.primaryTraveler.displayName}</strong>
-                        <span>{stay.guestCount ? `${stay.guestCount} voyageur(s)` : "Effectif à confirmer"}</span>
+                        <span>{formatTravelerGuestComposition(stay)}</span>
                       </td>
                       <td>
                         <strong>{stay.propertyLabel}</strong>
@@ -501,12 +502,16 @@ export default function ConciergeTravelerStaysPage() {
                 <div>
                   <span>Arrivée</span>
                   <strong>{formatDate(selectedStay.checkIn)}</strong>
-                  <span>{normalizeExplicitStayTime(selectedStay.arrivalTimeWindow) ?? "Horaire à confirmer"}</span>
+                  <span>{normalizeExplicitStayTime(selectedStay.arrivalTimeWindow) ?? "Non renseigné"}</span>
                 </div>
                 <div>
                   <span>Départ</span>
                   <strong>{formatDate(selectedStay.checkOut)}</strong>
-                  <span>{normalizeExplicitStayTime(selectedStay.departureTimeWindow) ?? "Horaire à confirmer"}</span>
+                  <span>{normalizeExplicitStayTime(selectedStay.departureTimeWindow) ?? "Non renseigné"}</span>
+                </div>
+                <div>
+                  <span>Voyageurs</span>
+                  <strong>{formatTravelerGuestComposition(selectedStay)}</strong>
                 </div>
                 <div>
                   <span>Missions</span>

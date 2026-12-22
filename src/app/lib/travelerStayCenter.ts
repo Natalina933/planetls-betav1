@@ -66,6 +66,7 @@ export type TravelerStayInput = {
   guestCount?: number | null;
   adultCount?: number | null;
   childCount?: number | null;
+  infantCount?: number | null;
   petCount?: number | null;
   checkIn?: string | null;
   checkOut?: string | null;
@@ -151,6 +152,29 @@ export function normalizeExplicitStayTime(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const match = /^([01]\d|2[0-3]):([0-5]\d)(?::[0-5]\d(?:\.\d+)?)?$/.exec(value.trim());
   return match ? `${match[1]}:${match[2]}` : null;
+}
+
+export function formatTravelerGuestComposition(input: {
+  guestCount?: number | null;
+  adultCount?: number | null;
+  childCount?: number | null;
+  infantCount?: number | null;
+}) {
+  const quantity = (value: number | null | undefined) =>
+    typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
+  const adults = quantity(input.adultCount);
+  const children = quantity(input.childCount);
+  const infants = quantity(input.infantCount);
+  const parts: string[] = [];
+
+  if (adults !== null && adults > 0) parts.push(`${adults} ${adults === 1 ? "adulte" : "adultes"}`);
+  if (children !== null && children > 0) parts.push(`${children} ${children === 1 ? "enfant" : "enfants"}`);
+  if (infants !== null && infants > 0) parts.push(`${infants} ${infants === 1 ? "bébé" : "bébés"}`);
+  if (parts.length > 0) return parts.join(", ");
+
+  const total = quantity(input.guestCount);
+  if (total !== null) return `${total} ${total === 1 ? "voyageur" : "voyageurs"}`;
+  return "Effectif à confirmer";
 }
 
 function parseDate(value: string | null | undefined) {
