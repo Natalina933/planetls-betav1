@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useId, useRef, useState } from "react";
 import Image from "next/image";
 import { usePathname, useSearchParams } from "next/navigation";
 import { FiX, FiChevronDown, FiChevronRight } from "react-icons/fi";
@@ -10,6 +10,7 @@ import { displayModes, displayModeOptions, normalizeDisplayMode } from "@/featur
 import { useLocalPreference } from "@/features/shared/useLocalPreference";
 import { useConciergePreferences } from "@/app/dashboard/concierge/useConciergePreferences";
 import { conciergeKey } from "@/app/dashboard/concierge/conciergePreferences";
+import { moveNavigationFavorite, parseNavigationFavoriteIds, toggleNavigationFavorite } from "@/features/shared/navigationFavorites";
 import { CONCIERGE_PROFILE_TAB_IDS } from "@/app/components/dashboard/concierge/conciergeTabsConfig";
 import { ConciergeSidebarLink } from "./ConciergeSidebarLink";
 import { ConciergeOrnament, ConciergeMuchaIllustration } from "./ConciergeOrnaments";
@@ -57,10 +58,17 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, toggleSidebar, closeConcierge
   const previousDrawerLocation = useRef(navigationKey);
   const [ownerGroup, setOwnerGroup] = useState<{ key: string; label: string | null } | null>(null);
   const isConcierge = userType === "concierge";
-  const { preferences: { mode }, updatePreference, account } = useConciergePreferences(isConcierge);
+  const { preferences: { mode, showFavorites }, updatePreference, account } = useConciergePreferences(isConcierge);
+  const conciergeItems = isConcierge ? sidebarConfig.concierge : [];
   const conciergeGroups = conciergeGroupsForMode(sidebarConfig.concierge, mode);
   const sections = conciergeGroups.flatMap(group => group.section ? [group.section] : []);
   const [storedGroups, saveGroups] = useLocalPreference(conciergeKey(account, "groups:" + mode));
+  const [storedFavorites, saveFavorites] = useLocalPreference(conciergeKey(account, "favorites"));
+  const favoriteIds = parseNavigationFavoriteIds(storedFavorites, conciergeItems.map(item => item.path));
+  const favoriteItems = favoriteIds
+    .map(id => conciergeItems.find(item => item.path === id))
+    .filter((item): item is typeof sidebarConfig.concierge[number] => item !== undefined);
+  const favoritesHeadingId = useId();
   const openConciergeGroups = mode === "expert" && storedGroups === null
     ? sections : parseConciergeGroups(storedGroups, sections);
   const groupContext = JSON.stringify([account, mode, navigationKey]);
@@ -85,19 +93,37 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, toggleSidebar, closeConcierge
       : [];
 
   const conciergeActiveLabel = isConcierge ? getConciergeActiveLabel(menuItems, pathname, query, CONCIERGE_PROFILE_TAB_IDS) : undefined;
+  const activeFavoritePath = showFavorites ? favoriteItems.find(item => item.label === conciergeActiveLabel)?.path : undefined;
   const ownerActivePath = userType === "owner" ? getOwnerActivePath(menuItems, pathname, query) : undefined;
   const activeGroup = menuItems.find(item => item.children && (item.path === ownerActivePath || item.children.some(child => child.path === ownerActivePath)))?.label;
   const openOwnerGroup = ownerGroup?.key === navigationKey ? ownerGroup.label : activeGroup;
 
-  function renderConciergeLink(item: (typeof sidebarConfig.concierge)[number]) {
+  function renderConciergeLink(item: (typeof sidebarConfig.concierge)[number], favoriteIndex?: number) {
+    const active = item.label === conciergeActiveLabel;
     return <ConciergeSidebarLink
-      key={item.path}
+      key={`${favoriteIndex === undefined ? "navigation" : "favorite"}:${item.path}`}
       item={item}
-      active={item.label === conciergeActiveLabel}
+      active={active}
+      currentPage={active && (favoriteIndex !== undefined || !activeFavoritePath)}
       compact={compact}
       count={item.notificationKey ? notificationCounts[item.notificationKey] ?? 0 : 0}
       onNavigate={() => { if (isMobileViewport) (closeConciergeDrawer ?? toggleSidebar)(); }}
+      showFavoriteControl={showFavorites}
+      favorite={favoriteIds.includes(item.path)}
+      favoriteDisabled={!account}
+      onToggleFavorite={() => saveFavorites(JSON.stringify(toggleNavigationFavorite(favoriteIds, item.path)))}
+      reorder={!showFavorites || favoriteIndex === undefined ? undefined : {
+        index: favoriteIndex,
+        count: favoriteItems.length,
+        onMove: direction => saveFavorites(JSON.stringify(moveNavigationFavorite(favoriteIds, item.path, direction))),
+      }}
     />;
+  }
+
+  function restoreDefaultFavorites() {
+    if (window.confirm("La liste de favoris par défaut est vide. Voulez-vous supprimer vos favoris actuels ?")) {
+      saveFavorites(JSON.stringify([]));
+    }
   }
 
   useEffect(() => {
@@ -300,8 +326,21 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, toggleSidebar, closeConcierge
           </label>
         )}
         <nav className={styles.nav}>
+          {isConcierge && showFavorites && favoriteItems.length > 0 && (
+            <section className={styles.conciergeFavorites} aria-labelledby={favoritesHeadingId}>
+              <h2 id={favoritesHeadingId} className={styles.conciergeFavoritesHeading}>Mes favoris</h2>
+              <ol className={styles.conciergeFavoritesList}>
+                {favoriteItems.map((item, index) => <li key={item.path}>{renderConciergeLink(item, index)}</li>)}
+              </ol>
+              {account && favoriteItems.length > 0 && (
+                <button type="button" className={styles.conciergeFavoritesReset} onClick={restoreDefaultFavorites}>
+                  Restaurer les favoris par défaut
+                </button>
+              )}
+            </section>
+          )}
           {isConcierge ? conciergeGroups.map(({ section, items }, index) => {
-            if (!section) return items.map(renderConciergeLink);
+            if (!section) return items.map(item => renderConciergeLink(item));
             const groupId = `concierge-sidebar-group-${index}`;
             const active = items.some(item => item.label === conciergeActiveLabel);
             const open = (active && collapsedActiveGroup !== section) || openConciergeGroups.includes(section);
@@ -321,7 +360,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, toggleSidebar, closeConcierge
                   {!open && count > 0 && <span className={styles.conciergeGroupBadge} aria-label={`${count} demandes`}>{count > 9 ? "9+" : count}</span>}
                   <FiChevronDown className={open ? styles.rotate : undefined} aria-hidden="true" />
                 </button>
-                <div id={groupId} hidden={!compact && !open}>{items.map(renderConciergeLink)}</div>
+                <div id={groupId} hidden={!compact && !open}>{items.map(item => renderConciergeLink(item))}</div>
                 {isNocturneConcierge && !compact && <ConciergeOrnament kind="separator" className={styles.conciergeSeparator} />}
               </div>
             );

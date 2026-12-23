@@ -1264,6 +1264,104 @@ $admin-accent-soft: #e3e8f2;
     color: var(--ds-color-text-primary);
 }
 
+.conciergeFavorites {
+    margin-bottom: var(--ds-space-2);
+    padding-bottom: var(--ds-space-3);
+    border-bottom: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+}
+
+.conciergeFavoritesHeading {
+    margin: var(--ds-space-1) var(--ds-space-2);
+    color: var(--concierge-nav-text, var(--ds-color-text-primary));
+    font: 700 var(--ds-text-xs)/1.5 var(--ds-font-ui);
+    text-transform: uppercase;
+    letter-spacing: .1em;
+}
+
+.conciergeFavoriteEmpty {
+    margin: 0 var(--ds-space-2);
+    color: var(--concierge-nav-text, var(--ds-color-text-secondary));
+    font: 400 var(--ds-text-xs)/1.5 var(--ds-font-ui);
+}
+
+.conciergeFavoritesList {
+    display: grid;
+    gap: var(--ds-space-1);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    li { min-width: 0; }
+}
+
+.conciergeLinkRow {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+
+    > .link { flex: 1 1 auto; min-width: 0; }
+}
+
+.conciergeFavoriteRow {
+    flex-wrap: wrap;
+    > .link { flex: 1 1 calc(100% - 46px); }
+}
+
+.conciergeFavoriteToggle,
+.conciergeFavoriteMove,
+.conciergeFavoritesReset {
+    display: grid;
+    place-items: center;
+    flex: 0 0 44px;
+    min-height: 44px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: var(--ds-radius-control);
+    background: transparent;
+    color: var(--concierge-nav-gold, var(--ds-color-text-primary));
+    cursor: pointer;
+
+    &:hover:not(:disabled) { background: var(--concierge-nav-hover, var(--ds-color-primary-soft)); }
+    &:focus-visible { outline: var(--ds-focus-outline); outline-offset: -2px; }
+    &:disabled { cursor: not-allowed; opacity: .5; }
+    svg { width: 18px; height: 18px; }
+}
+
+.conciergeFavoriteToggle[aria-pressed="true"] svg {
+    fill: currentColor;
+}
+
+.conciergeFavoriteActions {
+    display: flex;
+    flex: 0 0 100%;
+    justify-content: flex-end;
+    margin-top: calc(-1 * var(--ds-space-1));
+}
+
+.conciergeFavoriteMove {
+    flex-basis: 44px;
+}
+
+.conciergeFavoritesReset {
+    display: inline-flex;
+    flex: none;
+    width: auto;
+    margin: var(--ds-space-2) var(--ds-space-2) 0;
+    padding-inline: var(--ds-space-2);
+    font: 500 var(--ds-text-xs)/1.4 var(--ds-font-ui);
+    text-align: start;
+    justify-content: flex-start;
+}
+
+:global([data-theme="mucha-dark"] [data-concierge-dashboard]) .conciergeTheme {
+    .conciergeFavoritesHeading, .conciergeFavoriteEmpty { color: var(--concierge-nav-muted, var(--concierge-nav-text)); }
+    .conciergeFavoriteToggle, .conciergeFavoriteMove, .conciergeFavoritesReset {
+        color: var(--concierge-nav-gold);
+        &:hover:not(:disabled), &:focus-visible { background: var(--concierge-nav-hover); }
+        &:focus-visible { outline: 2px solid var(--concierge-nav-gold); }
+    }
+}
+
 @media (min-width: (map.get($breakpoints, dashboard-nav) + 1px)) {
     .conciergeTheme.closed[data-compact] {
         width: 72px;
@@ -1274,6 +1372,39 @@ $admin-accent-soft: #e3e8f2;
         .nav { padding-inline: 8px; scrollbar-gutter: auto; }
         .link { position: relative; width: 44px; justify-content: center; padding: 8px; }
         .conciergeLinkLabel { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+        .conciergeLinkRow { position: relative; width: 44px; margin-inline: auto; }
+        .conciergeLinkRow > .link { flex: 0 0 44px; }
+        .conciergeFavoriteToggle {
+            position: absolute;
+            top: -4px;
+            right: -4px;
+            width: 26px;
+            min-height: 26px;
+            opacity: 0;
+            z-index: 1;
+            background: var(--concierge-nav-bg-end, var(--ds-color-surface));
+        }
+        .conciergeLinkRow:hover .conciergeFavoriteToggle,
+        .conciergeLinkRow:focus-within .conciergeFavoriteToggle,
+        .conciergeFavoriteToggle[aria-pressed="true"] { opacity: 1; }
+        .conciergeFavoriteActions { display: none; }
+        .conciergeFavoritesHeading {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            overflow: hidden;
+            clip-path: inset(50%);
+            white-space: nowrap;
+        }
+        .conciergeFavoriteEmpty {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            overflow: hidden;
+            clip-path: inset(50%);
+            white-space: nowrap;
+        }
+        .conciergeFavoritesReset { display: none; }
         .itemBadge { position: absolute; top: 0; right: 0; min-width: 17px; height: 17px; font-size: .6rem; }
         .conciergeSidebarBottom, .conciergeFrieze { display: none; }
     }

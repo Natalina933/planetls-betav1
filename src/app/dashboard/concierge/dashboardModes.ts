@@ -11,6 +11,7 @@ export type ConciergeDashboardPreferences = {
   operatingMode: ConciergeOperatingMode;
   textScale: ConciergeTextScale;
   contrast: ConciergeContrastMode;
+  showFavorites: boolean;
 };
 
 export const CONCIERGE_DASHBOARD_STORAGE_KEY = "planetls-concierge-dashboard-preferences";
@@ -208,6 +209,7 @@ export const DEFAULT_CONCIERGE_DASHBOARD_PREFERENCES: ConciergeDashboardPreferen
   operatingMode: "conciergerie",
   textScale: "normal",
   contrast: "standard",
+  showFavorites: false,
 };
 
 export function getDefaultConciergeOperatingMode(role?: string | null): ConciergeOperatingMode {
@@ -255,6 +257,7 @@ export function parseConciergeDashboardPreferences(
           : fallbackOperatingMode,
       textScale: parsed.textScale === "large" ? "large" : "normal",
       contrast: parsed.contrast === "high" ? "high" : "standard",
+      showFavorites: typeof parsed.showFavorites === "boolean" ? parsed.showFavorites : false,
     };
   } catch {
     return { ...DEFAULT_CONCIERGE_DASHBOARD_PREFERENCES, mode: fallbackMode, operatingMode: fallbackOperatingMode };

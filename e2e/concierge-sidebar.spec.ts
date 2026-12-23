@@ -17,6 +17,7 @@ const sections = [
 ];
 const conciergePath = "/dashboard/concierge";
 const getSidebar = (page: Page) => page.getByRole("complementary", { name: "Sidebar", exact: true, includeHidden: true });
+const getFavorites = (sidebar: Locator) => sidebar.getByRole("region", { name: "Mes favoris", exact: true });
 const getMenuButton = (page: Page) => page.getByRole("button", { name: "Ouvrir ou fermer le menu", exact: true });
 const getGroup = (sidebar: Locator, name: string) => sidebar.getByRole("button", { name: new RegExp(`^${name}(?:$|\\s)`) });
 const getLink = (sidebar: Locator, name: string) => sidebar.getByRole("link", { name, exact: true });
@@ -89,9 +90,12 @@ test("Conciergerie Nocturne : volet, rail, infobulles et tiroir", async ({ page 
     document: document.documentElement.scrollHeight,
     position: getComputedStyle(el).position,
   })));
-  const fullPage = await page.screenshot({ style: "nextjs-portal { visibility: hidden !important; }", path: "test-results/concierge-sidebar/open-full.png", fullPage: true });
-  const belowViewport = await sharp(fullPage).extract({ left: 100, top: 950, width: 1, height: 1 }).removeAlpha().raw().toBuffer();
-  expect([...belowViewport]).toEqual([24, 38, 63]);
+  const sidebarBox = (await sidebar.boundingBox())!;
+  const sample = { x: Math.floor(sidebarBox.x + 200), y: Math.floor(sidebarBox.y + 10) };
+  expect(await sidebar.evaluate((element, point) => element.contains(document.elementFromPoint(point.x, point.y)), sample)).toBe(true);
+  const viewport = await page.screenshot({ path: "test-results/concierge-sidebar/open-viewport.png" });
+  const headerPixel = await sharp(viewport).extract({ left: sample.x, top: sample.y, width: 1, height: 1 }).removeAlpha().raw().toBuffer();
+  expect([...headerPixel]).toEqual([16, 29, 52]);
   const calendar = getLink(sidebar, "Planning");
   await expect(calendar).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   const frieze = sidebar.locator('svg[viewBox="0 0 24 800"]');
@@ -158,7 +162,12 @@ test("Conciergerie Nocturne : volet, rail, infobulles et tiroir", async ({ page 
   await page.keyboard.press("Escape");
   await expect(sidebar).toHaveAttribute("inert", "");
   await expect(menuButton).toBeFocused();
-  await expect(getLink(sidebar, "Planning")).toHaveCount(0);
+  await getLink(sidebar, "Planning").evaluate(element => element.focus());
+  await expect(menuButton).toBeFocused();
+  for (let i = 0; i < 8; i++) {
+    await page.keyboard.press("Tab");
+    expect(await sidebar.evaluate(element => element.contains(document.activeElement))).toBe(false);
+  }
   await expect(page.locator("body")).not.toHaveCSS("overflow", "hidden");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   expect(errors).toEqual([]);
@@ -407,7 +416,139 @@ test("02C : préférences isolées entre comptes, onglets et reconnexion", async
   await expect(getSidebar(page).getByLabel("Mode d’affichage")).toHaveValue("simple");
 });
 
+test("02D : favoris ordonnés, persistants et isolés par compte dans tous les modes", async ({ page, context }, testInfo) => {
+  const accountA = { id: "11111111-1111-4111-8111-111111111111", firstName: "Sophie", role: "concierge", email: "a@example.test", onboarding_complete: true };
+  const accountB = { id: "22222222-2222-4222-8222-222222222222", firstName: "Mina", role: "concierge", email: "b@example.test", onboarding_complete: true };
+  let sessionUser: typeof accountA | typeof accountB | null = accountA;
+  const configureSession = async (target: Page) => {
+    await target.route("**/api/auth/session", route => route.fulfill({
+      json: sessionUser ? { user: sessionUser, expires: "2099-01-01T00:00:00Z" } : null,
+    }));
+    await target.route("**/api/profiles/current", route => route.fulfill({ json: sessionUser ?? {} }));
+  };
+  await configureSession(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(conciergePath);
+  await page.getByRole("button", { name: "Changer de thème", exact: true }).click();
+  await page.getByRole("button", { name: "Sélectionner thème Mucha Nocturne", exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "mucha-dark");
+
+  const sidebar = getSidebar(page);
+  const favorites = getFavorites(sidebar);
+  const favoritesPreference = page.getByRole("checkbox", { name: /Afficher mes favoris dans la sidebar/ });
+  await expect(favoritesPreference).not.toBeChecked();
+  await expect(favorites).toHaveCount(0);
+  await expect(sidebar.getByRole("button", { name: /(?:Ajouter|Retirer).*favoris/ })).toHaveCount(0);
+  await favoritesPreference.check();
+  await expect(favorites).toHaveCount(0);
+
+  const operations = getGroup(sidebar, "Opérations");
+  if (await operations.getAttribute("aria-expanded") === "false") await operations.click();
+  await sidebar.getByRole("button", { name: "Ajouter Planning aux favoris" }).click();
+  await sidebar.getByRole("button", { name: "Ajouter Missions et interventions aux favoris" }).click();
+  await expect(favorites.locator("li")).toHaveCount(2);
+  await expect(favorites.locator("a")).toHaveText(["Planning", "Missions et interventions"]);
+  await expect(favorites.getByRole("button", { name: "Retirer Planning des favoris" })).toHaveAttribute("aria-pressed", "true");
+
+  const moveMissionsUp = favorites.getByRole("button", { name: "Déplacer Missions et interventions vers le haut" });
+  await moveMissionsUp.focus();
+  await page.keyboard.press("Enter");
+  await expect(favorites.locator("a")).toHaveText(["Missions et interventions", "Planning"]);
+  await page.screenshot({ path: testInfo.outputPath("concierge-favoris-actives-desktop.png") });
+  await favoritesPreference.uncheck();
+  await expect(favorites).toHaveCount(0);
+  await expect(sidebar.getByRole("button", { name: /(?:Ajouter|Retirer).*favoris/ })).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem("planetls:concierge:11111111-1111-4111-8111-111111111111:favorites")))
+    .toBe('["/dashboard/concierge/missions","/dashboard/concierge/planning"]');
+  await page.screenshot({ path: testInfo.outputPath("concierge-favoris-desactives-desktop.png") });
+  await favoritesPreference.check();
+  await expect(favorites.locator("a")).toHaveText(["Missions et interventions", "Planning"]);
+  await expect(page).toHaveURL(conciergePath);
+  await page.reload();
+  await expect(favorites.locator("a")).toHaveText(["Missions et interventions", "Planning"]);
+
+  const missionLink = favorites.getByRole("link", { name: "Missions et interventions", exact: true });
+  await missionLink.click();
+  await expect(page).toHaveURL(/\/dashboard\/concierge\/missions$/);
+  await expect(missionLink).toHaveAttribute("aria-current", "page");
+  await expect(sidebar.locator('nav a[aria-current="page"]')).toHaveCount(1);
+
+  const modeSelector = sidebar.getByLabel("Mode d’affichage");
+  for (const mode of ["simple", "standard", "expert"] as const) {
+    await modeSelector.selectOption(mode);
+    await expect(favorites.locator("a")).toHaveText(["Missions et interventions", "Planning"]);
+    await expect(page).toHaveURL(/\/dashboard\/concierge\/missions$/);
+  }
+
+  const secondTab = await context.newPage();
+  await configureSession(secondTab);
+  await secondTab.setViewportSize({ width: 1440, height: 900 });
+  await secondTab.goto(conciergePath);
+  const secondFavorites = getFavorites(getSidebar(secondTab));
+  await expect(secondFavorites.locator("a")).toHaveText(["Missions et interventions", "Planning"]);
+  await secondFavorites.getByRole("button", { name: "Déplacer Planning vers le haut" }).click();
+  await expect(favorites.locator("a")).toHaveText(["Planning", "Missions et interventions"]);
+  await secondTab.close();
+
+  sessionUser = accountB;
+  await page.goto(conciergePath);
+  const favoritesPreferenceB = page.getByRole("checkbox", { name: /Afficher mes favoris dans la sidebar/ });
+  await expect(favoritesPreferenceB).not.toBeChecked();
+  await expect(getFavorites(sidebar)).toHaveCount(0);
+  await favoritesPreferenceB.check();
+  await expect(getFavorites(sidebar)).toHaveCount(0);
+  sessionUser = accountA;
+  await page.reload();
+  await expect(page.getByRole("checkbox", { name: /Afficher mes favoris dans la sidebar/ })).toBeChecked();
+  await expect(favorites.locator("a")).toHaveText(["Planning", "Missions et interventions"]);
+  await favorites.getByRole("button", { name: "Retirer Planning des favoris" }).click();
+  await expect(favorites.locator("a")).toHaveText(["Missions et interventions"]);
+  await sidebar.getByRole("button", { name: "Ajouter Planning aux favoris" }).click();
+  await expect(favorites.locator("a")).toHaveText(["Missions et interventions", "Planning"]);
+
+  await page.getByRole("button", { name: "Changer de thème", exact: true }).click();
+  await page.getByRole("button", { name: "Sélectionner thème Mucha Nocturne", exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "mucha-dark");
+  await page.screenshot({ path: testInfo.outputPath("concierge-favorites-final-desktop.png") });
+  await sidebar.getByRole("button", { name: "Fermer la sidebar", exact: true }).click();
+  await expect(sidebar).toHaveAttribute("data-compact", "");
+  const compactFavoriteToggle = favorites.getByRole("button", { name: "Retirer Planning des favoris" });
+  await compactFavoriteToggle.focus();
+  await expect(compactFavoriteToggle).toBeVisible();
+  await expect(favorites.getByRole("button", { name: "Restaurer les favoris par défaut" })).toBeHidden();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath("concierge-favorites-final-compact.png") });
+  await sidebar.getByRole("button", { name: "Déployer la sidebar", exact: true }).click();
+  await page.getByRole("button", { name: "Changer de thème", exact: true }).click();
+  await page.getByRole("button", { name: "Sélectionner thème Mode clair", exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await page.setViewportSize({ width: 390, height: 844 });
+  if (await sidebar.getAttribute("inert") !== null) await getMenuButton(page).click();
+  await expect(favorites).toBeVisible();
+  await expect(favorites.getByRole("button", { name: "Retirer Planning des favoris" })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath("concierge-favorites-final-mobile.png") });
+  await page.keyboard.press("Escape");
+  sessionUser = null;
+  await page.goto("/login");
+  sessionUser = accountA;
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(conciergePath);
+  const reconnectedSidebar = getSidebar(page);
+  if (await reconnectedSidebar.getAttribute("data-compact") !== null) {
+    await reconnectedSidebar.getByRole("button", { name: "Déployer la sidebar" }).click();
+  }
+  const reconnectedFavorites = getFavorites(reconnectedSidebar);
+  await expect(reconnectedFavorites.locator("a")).toHaveText(["Missions et interventions", "Planning"]);
+  await page.once("dialog", dialog => dialog.accept());
+  await reconnectedFavorites.getByRole("button", { name: "Restaurer les favoris par défaut" }).click();
+  await expect(reconnectedFavorites).toHaveCount(0);
+  await expect(reconnectedFavorites.locator("li")).toHaveCount(0);
+});
+
 test("01C : tiroir et raccourcis mobiles en thème clair", async ({ page }, testInfo) => {
+  const errors: string[] = [];
+  page.on("pageerror", error => errors.push(error.message));
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(conciergePath);
   const sidebar = getSidebar(page);
@@ -435,11 +576,13 @@ test("01C : tiroir et raccourcis mobiles en thème clair", async ({ page }, test
   const dock = page.getByRole("navigation", { name: "Navigation mobile terrain", exact: true });
   for (const [label, path] of [["Planning", "/planning"], ["Missions", "/missions"], ["Messages", "/messages"], ["Accueil", ""]]) {
     const shortcut = dock.getByRole("button", { name: label, exact: true });
-    await shortcut.click();
+    const box = (await shortcut.boundingBox())!;
+    await shortcut.click({ position: { x: box.width / 2, y: 8 } });
     await expect(page).toHaveURL(conciergePath + path);
     await expect(shortcut).toHaveAttribute("aria-current", "page");
     await expect(sidebar).toHaveAttribute("inert", "");
   }
+  expect(errors).toEqual([]);
 });
 
 test("01C : compteur des demandes, cadence et requête lente", async ({ page }) => {
@@ -460,8 +603,9 @@ test("01C : compteur des demandes, cadence et requête lente", async ({ page }) 
   try {
     await page.goto(conciergePath);
     const sidebar = getSidebar(page);
-    const relations = getGroup(sidebar, "Relations et communication");
-    await expect(relations).toBeVisible();
+    const network = getGroup(sidebar, "Réseau et collaborations");
+    await expect(network).toBeVisible();
+    await expect(network).toHaveAttribute("aria-expanded", "false");
     await expect.poll(async () => {
       await page.clock.runFor(1);
       return requests;
@@ -469,16 +613,17 @@ test("01C : compteur des demandes, cadence et requête lente", async ({ page }) 
     await page.clock.runFor(60_000);
     expect(requests).toBe(1);
     releaseFirst();
-    await expect(relations).toHaveAccessibleName(/1 demandes/);
+    await expect(network).toHaveAccessibleName(/1 demandes/);
 
     const apiRequests: string[] = [];
     page.on("request", request => {
       if (new URL(request.url()).pathname.startsWith("/api/")) apiRequests.push(request.url());
     });
-    await relations.press("Enter");
+    await network.press("Enter");
     await expect(sidebar.getByRole("link", { name: /^Mes demandes/ })).toHaveAccessibleName(/1 notification/);
-    await relations.press("Enter");
-    await expect(relations).toHaveAttribute("aria-expanded", "false");
+    await network.press("Enter");
+    await expect(network).toHaveAttribute("aria-expanded", "false");
+    await expect(network).toHaveAccessibleName(/1 demandes/);
     expect(apiRequests).toEqual([]);
     await page.clock.runFor(29_000);
     expect(requests).toBe(1);

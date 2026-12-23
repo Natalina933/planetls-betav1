@@ -5,6 +5,11 @@ import { createElement } from "react";
 import { renderToString } from "react-dom/server";
 import { displayModes, displayModeOptions, preferenceKey } from "../features/shared/displayModes.ts";
 import { readLocalPreference, saveLocalPreference, useLocalPreference } from "../features/shared/useLocalPreference.ts";
+import {
+  moveNavigationFavorite,
+  parseNavigationFavoriteIds,
+  toggleNavigationFavorite,
+} from "../features/shared/navigationFavorites.ts";
 import { conciergeKey } from "../app/dashboard/concierge/conciergePreferences.ts";
 import { parseConciergeDashboardPreferences } from "../app/dashboard/concierge/dashboardModes.ts";
 import {
@@ -50,13 +55,44 @@ test("les préférences invalides reviennent au mode Standard sans dépendre de 
   }
   for (const mode of displayModeOptions) {
     const prefs = parseConciergeDashboardPreferences(JSON.stringify({ mode, operatingMode: "mixed", offer: "free" }), "standard");
-    assert.deepEqual(prefs, { mode, operatingMode: "mixed", contrast: "standard", textScale: "normal" });
+    assert.deepEqual(prefs, { mode, operatingMode: "mixed", contrast: "standard", textScale: "normal", showFavorites: false });
   }
+});
+
+test("les favoris sont masqués par défaut et toute valeur invalide reste désactivée", () => {
+  assert.equal(parseConciergeDashboardPreferences(null, "standard").showFavorites, false);
+  assert.equal(parseConciergeDashboardPreferences('{"showFavorites":true}', "standard").showFavorites, true);
+  for (const value of ['{"showFavorites":"true"}', '{"showFavorites":1}', '{"showFavorites":null}']) {
+    assert.equal(parseConciergeDashboardPreferences(value, "standard").showFavorites, false);
+  }
+});
+
+test("les favoris conservent uniquement des routes disponibles, uniques et ordonnées", () => {
+  const available = ["/dashboard/concierge/planning", "/dashboard/concierge/messages"];
+  assert.deepEqual(parseNavigationFavoriteIds(null, available), []);
+  assert.deepEqual(parseNavigationFavoriteIds('["/dashboard/concierge/planning","/obsolete","/dashboard/concierge/planning",3]', available), [
+    "/dashboard/concierge/planning",
+  ]);
+  for (const raw of ["{", "null", "{}", "true", '"une chaîne"']) {
+    assert.deepEqual(parseNavigationFavoriteIds(raw, available), []);
+  }
+
+  const planning = available[0];
+  const messages = available[1];
+  assert.deepEqual(toggleNavigationFavorite([], planning), [planning]);
+  assert.deepEqual(toggleNavigationFavorite([planning], planning), []);
+  assert.deepEqual(toggleNavigationFavorite([planning], messages), [planning, messages]);
+  assert.deepEqual(moveNavigationFavorite([planning, messages], messages, -1), [messages, planning]);
+  assert.deepEqual(moveNavigationFavorite([planning, messages], planning, -1), [planning, messages]);
+  assert.deepEqual(moveNavigationFavorite([planning, messages], messages, 1), [planning, messages]);
 });
 
 test("les préférences déjà rattachées à un compte préservent les modes compatibles", () => {
   assert.notEqual(conciergeKey("A", "dashboard"), conciergeKey("B", "dashboard"));
   assert.notEqual(conciergeKey("A", "dashboard"), preferenceKey("owner", "A", "dashboard"));
+  assert.equal(conciergeKey("A", "favorites"), "planetls:concierge:A:favorites");
+  assert.notEqual(conciergeKey("A", "favorites"), conciergeKey("B", "favorites"));
+  assert.notEqual(conciergeKey("A", "favorites"), preferenceKey("owner", "A", "favorites"));
   assert.equal(conciergeKey(null, "dashboard"), null);
   assert.equal(conciergeKey(" ", "dashboard"), null);
   assert.equal(parseConciergeDashboardPreferences('{"mode":"essential"}', "standard").mode, "simple");
@@ -83,12 +119,17 @@ test("le repli mémoire est isolé par espace et par compte si localStorage est 
   try {
     const keyA = conciergeKey("memory-test-A", "dashboard")!;
     const keyB = conciergeKey("memory-test-B", "dashboard")!;
+    const favoritesA = conciergeKey("memory-test-A", "favorites")!;
+    const favoritesB = conciergeKey("memory-test-B", "favorites")!;
     const ownerKey = preferenceKey("owner", "memory-test-A", "dashboard");
     assert.equal(readLocalPreference(keyA), null);
     saveLocalPreference(keyA, '{"mode":"expert"}');
     assert.equal(readLocalPreference(keyA), '{"mode":"expert"}');
     assert.equal(readLocalPreference(keyB), null);
     assert.equal(readLocalPreference(ownerKey), null);
+    saveLocalPreference(favoritesA, '["/dashboard/concierge/planning"]');
+    assert.equal(readLocalPreference(favoritesA), '["/dashboard/concierge/planning"]');
+    assert.equal(readLocalPreference(favoritesB), null);
     saveLocalPreference(null, "ignored");
   } finally {
     if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow);
@@ -183,6 +224,21 @@ test("le contrat de rendu maintient le clavier, le rail et le polling des demand
   assert.match(sidebar, /hidden=\{!compact && !open\}/);
   assert.match(sidebar, /inert=\{isMobileViewport && !isOpen/);
   assert.match(sidebar, /previousFocus\.focus\(\)/);
-  assert.match(link, /aria-current=\{active \? "page"/);
+  assert.match(link, /aria-current=\{currentPage \? "page"/);
   assert.match(link, /onFocus=\{showTooltip\} onMouseEnter=\{showTooltip\}/);
+});
+
+test("les favoris réutilisent la clé Conciergerie, les routes visibles et les contrôles clavier", () => {
+  const sidebar = readFileSync(new URL(directory + "Sidebar.tsx", import.meta.url), "utf8");
+  const link = readFileSync(new URL(directory + "ConciergeSidebarLink.tsx", import.meta.url), "utf8");
+  assert.match(sidebar, /useLocalPreference\(conciergeKey\(account, "favorites"\)\)/);
+  assert.match(sidebar, /parseNavigationFavoriteIds\(storedFavorites, conciergeItems\.map\(item => item\.path\)\)/);
+  assert.match(sidebar, /isConcierge && showFavorites && favoriteItems\.length > 0/);
+  assert.match(sidebar, /window\.confirm\(/);
+  assert.match(sidebar, /aria-labelledby=\{favoritesHeadingId\}/);
+  assert.match(sidebar, /moveNavigationFavorite\(favoriteIds, item\.path, direction\)/);
+  assert.match(link, /favorite \? "Retirer" : "Ajouter"/);
+  assert.match(link, /showFavoriteControl && <button/);
+  assert.match(link, /Déplacer \$\{item\.label\} vers le haut/);
+  assert.match(link, /Déplacer \$\{item\.label\} vers le bas/);
 });

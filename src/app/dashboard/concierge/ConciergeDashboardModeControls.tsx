@@ -14,7 +14,7 @@ import styles from "./ConciergeDashboardModeControls.module.scss";
 
 export default function ConciergeDashboardModeControls() {
   const { preferences, updatePreference } = useConciergePreferences();
-  const { mode, operatingMode, textScale, contrast } = preferences;
+  const { mode, operatingMode, textScale, contrast, showFavorites } = preferences;
   useEffect(() => {
     const { dataset } = document.body;
     dataset.conciergeDashboardMode = mode;
@@ -70,6 +70,17 @@ export default function ConciergeDashboardModeControls() {
           </button>
         ))}
       </div>
+      <label className={styles.favoritePreference}>
+        <input
+          type="checkbox"
+          checked={showFavorites}
+          onChange={event => updatePreference("showFavorites", event.currentTarget.checked)}
+        />
+        <span>
+          <strong>Afficher mes favoris dans la sidebar</strong>
+          <small>Les favoris restent enregistrés si vous masquez cette section.</small>
+        </span>
+      </label>
       <div className={styles.accessibilityGroup} aria-label="Accessibilité">
         <div role="group" aria-label="Taille du texte">
           {textOptions.map((option) => (
