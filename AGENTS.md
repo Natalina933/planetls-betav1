@@ -69,6 +69,15 @@ Ces principes guident les évolutions ; ils ne constituent pas une preuve de con
 - Pas de duplication de logique métier ; privilégier la réutilisation des composants existants.
 - Les workflows sont pilotés par les statuts métiers et leurs transitions autorisées.
 
+### Navigation, modes et préférences partagés
+
+- Avant une évolution transversale, lire les décisions applicables du Master Plan, inventorier les composants et mécanismes existants, et préserver les travaux concurrents.
+- Réutiliser la navigation, le Design System, les modes, les préférences et le tiroir « Aperçu rapide » existants; spécialiser selon le métier seulement si nécessaire.
+- Distinguer mode d’interface, mode métier, abonnement et autorisation. Simplifié, Standard et Expert ne changent jamais les droits; conserver les préférences par compte, espace et mode sans perte lors d’un changement.
+- Vérifier les permissions côté serveur et l’isolation compte/organisation. Masquer un lien, enregistrer un favori ou filtrer la recherche n’est pas un contrôle d’accès; réévaluer les droits lors des changements et révocations.
+- Concevoir responsive et accessible dès le départ. Préférer les traitements déterministes et gratuits; ne pas présenter une fonctionnalité indisponible comme opérationnelle ni déclencher d’action métier sans ses validations.
+- Tester les régressions dans les espaces concernés et rapporter les preuves réellement obtenues et les limites restantes. Une décision validée n’est pas une implémentation livrée.
+
 ## Vérification de fin de mission importante
 
 - [ ] Le développement demandé est réalisé et les fichiers concernés ont été relus.

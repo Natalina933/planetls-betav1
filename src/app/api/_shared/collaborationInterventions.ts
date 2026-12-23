@@ -30,6 +30,9 @@ export async function addCollaborationIntervention(db: LooseSupabaseClient, inpu
   if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || end <= start) {
     throw new CollaborationInterventionError("Les dates d’intervention sont invalides.", 400);
   }
+  if (!authorization.coversPeriod(input.start, input.end)) {
+    throw new CollaborationInterventionError("Intervention hors période contractuelle.", 409);
+  }
   const id = commercialObjectId(`collaboration-intervention:${collaboration.id}:${input.operationId}`);
   const read = () => db.from("missions").select("*").eq("id", id).maybeSingle();
   const verifyReplay = (row: Record<string, unknown>) => {

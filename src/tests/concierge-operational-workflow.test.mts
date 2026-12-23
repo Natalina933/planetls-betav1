@@ -250,9 +250,9 @@ test("continu : le partage et les interventions exigent la même version signée
   await acceptContinuous(db);
   const route = loader(db)("@/app/api/owner/reservations/route");
   const link = db.tables.housing_collaborations[0];
-  const share = (actions = ["checkin"]) => route.POST({ json: async () => ({
-    collaboration_id: cid, concierge_profile_id: concierge, property_id: "42",
-    guest_count: 2, adults_count: 2, check_in_at: "2027-01-01", check_out_at: "2027-01-03",
+  const share = (actions = ["checkin"], property_id = "42", end = "2027-01-03") => route.POST({ json: async () => ({
+    collaboration_id: cid, concierge_profile_id: concierge, property_id,
+    guest_count: 2, adults_count: 2, check_in_at: "2027-01-01", check_out_at: end,
     metadata: { housing_id: "42", requested_actions: actions },
   }) });
   async function denied(status = 403) {
@@ -289,6 +289,15 @@ test("continu : le partage et les interventions exigent la même version signée
   version.conditions.duration.startsOn = "2999-01-01";
   await denied();
   version.conditions.duration.startsOn = "2020-01-01";
+  assert.equal((await share(["checkin"], "abcdefab-1234-4567-8123-123456789abc")).status, 403);
+  Object.assign(version.conditions.duration, { kind: "DETERMINEE", endsOn: "2090-01-01" });
+  assert.equal((await share(["checkin"], "42", "2090-01-02")).status, 403);
+  await assert.rejects(addCollaborationIntervention(db.client(), order({
+    start: "2090-01-01T23:30:00Z", end: "2090-01-02T00:30:00Z",
+  })), /hors période/);
+  assert.equal(db.tables.reservations.length, 1);
+  assert.equal(db.tables.missions.length, 0);
+  Object.assign(version.conditions.duration, { kind: "INDETERMINEE", endsOn: null });
   for (const status of ["scheduled", "paused", "ended"]) {
     link.status = status;
     await denied(400);
@@ -315,6 +324,13 @@ test("séjour ultérieur : quatre interventions explicites et distinctes, repris
   const assignments = ["checkin", "checkout", "cleaning", "linen"].map(need => ({ need, collaboration_id: cid }));
   const invoke = () => helper.createOrReuseStayMissions({ db: db.client(), reservation, body: { assignments } });
   const version = db.tables.services_contract_versions[0];
+  const departure = reservation.check_out_at;
+  reservation.check_out_at = "2090-01-01T22:00:00Z";
+  Object.assign(version.conditions.duration, { kind: "DETERMINEE", endsOn: "2090-01-01" });
+  assert.equal((await invoke()).status, 409);
+  assert.equal(db.tables.missions.length, 0);
+  reservation.check_out_at = departure;
+  Object.assign(version.conditions.duration, { kind: "INDETERMINEE", endsOn: null });
   version.status = "signing";
   assert.equal((await invoke()).ok, false);
   assert.equal(db.tables.missions.length, 0);

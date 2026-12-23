@@ -1,5 +1,13 @@
 # Master Plan PlanetLS
 
+## PLS-COLLAB-SEC-CONSOLIDATION-01 — Journal des décisions du 23 décembre 2026
+
+**SEC-COLLAB — 🟠 Partiel · P0 Critique. NO-GO sécurité COLLAB. NO-GO bêta PlanetLS.** Nathalie valide les six options D de SEC-COLLAB-01D à 01I en complément des douze options D du 22 décembre (`ce7e9c9a`). **18/18 en conception uniquement.** Le [référentiel transversal](securite-collaborations.md) relie décisions, écarts, preuves, lots et recettes 01 à 30 des quatre espaces.
+
+- **Décisions.** D sépare révocation opérationnelle et historique légitime. E impose la passation avant activation, même après signature et date d’effet. F aligne autorisations serveur, RLS et intégrité. G impose le contrôle des droits dans la transaction et la maîtrise des rejeux externes. H organise la compatibilité sans octroi implicite. I distingue conception, implémentation, automatisation, recette réelle et autorisation de publier.
+- **Preuves au 23 décembre.** SEC-01B (`b89f9c3c`, `02e81b62`) rapporte 74 tests réussis. SEC-01C rapporte 57/57 et TypeScript réussi, séries potentiellement communes. À HEAD `f866cfc0`, les contrôles de période et de cohérence de la propriété de 01C restent dans cinq fichiers locaux sans commit retrouvé. Aucune preuve d’isolation réelle apportée ici.
+- **Suite prioritaire.** Codex doit établir la matrice des droits et des transitions, y compris les deux chemins SQL d’activation, puis traiter révocation, passation, isolation et concurrence. Copilot peut préparer en parallèle les états de checklist sur données fictives. Qualifier l’historique avant migration. La recette isolée ci-dessous reste à autoriser, distincte des tests locaux 01C. Les choix restrictifs 01B et la divergence B restent ouverts.
+
 ## PLS-COLLAB-01 — Parcours Propriétaire–Conciergerie — 22 décembre 2026
 
 **Journal des décisions.** La responsable du projet PlanetLS a validé les douze options D, soit **12/12 pour la conception fonctionnelle**. Réalisation globale **🟠 Partiel · P1 Prioritaire**. **NO-GO bêta maintenu.** Un seul parcours relie les quatre espaces. Les décisions ci-dessous fixent la cible. La matrice précise ce qui est démontré.
@@ -153,6 +161,266 @@
 **CONCIERGE-SIDEBAR-UX-02A · analyse statique terminée — 🟠 Partiel.** Sidebar commune aux quatre espaces ; `Sidebar.tsx`, `SidebarItem.tsx`, `ConciergeSidebarLink.tsx`, `sidebarconfig.tsx` et la navigation Propriétaire existante sont réutilisables. La configuration Conciergerie comporte 16 liens, tableau de bord compris, plus Welcome conditionnel en développement. La demande 02A cite les catégories Opérations, Relations et communication, Réseau et collaborations, Finances, Documents, Stocks et Paramètres : elles divergent des sept catégories canoniques ci-dessus. Leur correspondance reste à clarifier, sans remplacer les arbitrages validés. La répartition par modes Simplifié, Standard et Expert reste à préciser ; favoris et recherche rapide restent à intégrer. La nouvelle organisation n’est pas implémentée. Recettes responsive et accessibilité, vérification des permissions et de l’isolation restent à faire ; masquer un lien ne contrôle pas les autorisations serveur. Aucun test ni serveur lancé en 02A.
 
 **PLS-DESIGN-LOGEMENTS-V3 · conception validée le 18 décembre 2026.** Les douze orientations sont la direction artistique, l’interface des quatre espaces, les trois modes, les préférences globales, les quatre vues Logements, le tiroir droit, le dossier en 15 rubriques, les six parcours d’intégration, le formulaire guidé en huit étapes, les brouillons avec reprise, les cinq axes d’état et la réutilisation des composants. `PlanetLS-Logements-V3-Reference.tsx` introuvable dans le dépôt. Comparaison graphique ⚠️ Bloqué en attente du fichier. Aucune validation technique ni intégration directe du fichier Gemini. Séjours V1 🟡 En cours de correction avec Gemini, validation en attente.
+
+## CONCIERGE-SIDEBAR-UX-02B à 02I — arbitrages validés le 23 décembre 2026
+
+**Conception validée — 8/8 options D. Implémentation partielle, à confirmer sur l’arbre de travail et par recette — P1 Prioritaire. NO-GO bêta maintenu.** Ces arbitrages complètent CONCIERGE-SIDEBAR-UX-01 et PLS-UX-COMMUN-01 ; ils ne changent ni les autorisations, ni les offres, ni les conditions de publication. Les statuts ci-dessous distinguent conception, code observé et vérification exécutée.
+
+### Registre des arbitrages
+
+| Arbitrage | Périmètre et exigences validés | Dépendances, état et critères de recette |
+|---|---|---|
+| **02B — Modes universels** | Généraliser Simplifié, Standard et Expert aux quatre espaces; séparer mode d’interface, mode métier et offre; conserver des préférences indépendantes par mode; exposer favoris, raccourcis et recherche dans les trois modes; garder les alertes critiques accessibles; aucun changement automatique de mode, de droit ou de comportement commercial. Rapprocher Essentiel du mode Simplifié sans assimiler les offres Essentiel. | Réutiliser les contrôles Propriétaire et Concierge. État observé : Propriétaire a trois modes; le cockpit Concierge conserve `essential`/`expert`. Migration des anciennes préférences, changement de compte, réinitialisation et invariance des permissions à tester. |
+| **02C — Visibilité adaptative** | Simplifié privilégie les opérations quotidiennes; Standard couvre la gestion quotidienne et la collaboration; Expert expose les outils approfondis, finances et intégrations autorisés. Personnalisation volontaire, déterministe, réversible, sans perte de fonctionnalité ni IA payante. | Matrice de visibilité ci-dessous = proposition de défaut à valider métier, non une nouvelle règle d’offre. Tester toutes les routes des trois modes, alertes critiques, sélection personnalisée et droits invariants. |
+| **02D — Favoris et raccourcis** | FAV-01–12 : gérer/réordonner favoris au clavier et par glisser-déposer; dossiers, logements et dossiers métier autorisés; actions rapides, récents et suggestions déterministes; préférences compte/espace/mode; restauration, synchronisation interappareils et mutualisation. | Dépend des routes réelles, préférences et autorisations. Un favori ne confère pas d’accès; vérifier révocation, doublons, confirmations métier, changement de compte et absence de données périmées. |
+| **02E — Recherche universelle** | SEARCH-01–16 : Ctrl/Cmd+K; pages, noms, références, synonymes, accents et tolérance aux fautes; filtres métier; actions; historique facultatif effaçable; suggestions déterministes; aperçu et navigation dossier; voix et IA facultatives. Déploiement : destinations/favoris/actions, puis recherche métier sécurisée, aperçus/historique, enfin extensions facultatives. | Contrôles serveur/RLS et absence de fuite dans résultats, compteurs, suggestions, historiques, extraits, aperçus et caches. Une action ne signe, paie ou supprime jamais sans ses validations. PostgreSQL/Supabase existants à évaluer avant tout service externe. |
+| **02F — Préférences universelles** | PREF-01–18 : hiérarchie compte → espace → organisation/contexte → mode → appareil; thèmes, langue, accessibilité, navigation, widgets, vues, colonnes, groupes, densité, historique facultatif, import/export, versionnage, résolution de conflits, réinitialisation et préparation mobile. | Étudier d’abord `useOwnerCockpitPreferences.ts`; isoler chaque compte/organisation et migrer uniquement après identification sûre. Synchronisation Cloud, RLS, révocation, conflits et changement de contexte sont à concevoir et tester; aucun secret ni jeton dans ces données. |
+| **02G — Activation et offres** | ACT-01–18 : référentiel de fonctionnalités, destinations, flags, catalogue commercial, droits, prérequis, activation, états transparents, essais/quotas, changement d’offre, révocation, maintenance, journalisation et pilotage. Distinguer disponibilité technique, environnement, droit commercial, autorisation métier, prérequis opérationnel et préférence d’affichage. | Respecter OFFRES-01–11 et les tarifs existants sans déduire de nouveaux droits. Les états « disponible », « offre supérieure », « à configurer », « à venir », « accès restreint » et « suspendu » ne doivent ni tromper ni révéler des données confidentielles. Contrôles serveur indépendants de l’interface. |
+| **02H — Responsive et accessibilité** | RESP-01–20 : rail, tiroir mobile, navigation inférieure, aperçu, vues et actions terrain; clavier, lecteur d’écran, focus, contrastes, zoom texte, réduction des animations, tactile, orientation, lenteur et interruptions réseau; objectif WCAG 2.2 AA, sans revendiquer conformité sans preuves. | Rapprocher les breakpoints existants et tester 320, 390, 430, 768, 1024, 1280, 1440 et 1920 px, clavier, focus, thèmes, zoom, réseau et quatre espaces. Pas d’application mobile séparée ni de cache confidentiel sans validation. |
+| **02I — Mutualisation et recette** | MUT-01–22 : architecture modulaire, inventaire préalable, réutilisation, Design System, configurations métier, navigation et préférences partagées, aperçus, vues, services, séparation UI/permissions, compatibilité commerciale, migration, tests, performance, coûts et documentation. Périmètre d’étude, non autorisation de refactorisation générale. | Un mécanisme commun lorsque possible, spécialisation justifiée par métier/droits. Recette unitaire, intégration et Playwright multi-espaces; prouver les performances et les droits. Préserver les données existantes et l’état NO-GO. |
+
+### Registre détaillé des 106 exigences
+
+Les identifiants et formulations ci-dessous reprennent les exigences validées des arbitrages 02D à 02I. Ils sont des exigences de conception, non des preuves d’implémentation.
+
+#### FAV — 12 exigences
+
+| Identifiant | Exigence |
+|---|---|
+| FAV-01 | Ajout et retrait des favoris. |
+| FAV-02 | Réorganisation accessible au clavier et par glisser-déposer. |
+| FAV-03 | Dossiers de favoris personnalisés. |
+| FAV-04 | Épinglage des logements et dossiers métier autorisés. |
+| FAV-05 | Personnalisation des actions rapides. |
+| FAV-06 | Destinations récemment consultées. |
+| FAV-07 | Suggestions contextuelles déterministes. |
+| FAV-08 | Préférences par compte, espace et mode. |
+| FAV-09 | Restauration des réglages par défaut. |
+| FAV-10 | Synchronisation entre appareils. |
+| FAV-11 | Adaptation aux permissions et abonnements. |
+| FAV-12 | Mutualisation dans les quatre espaces. |
+
+#### SEARCH — 16 exigences
+
+| Identifiant | Exigence |
+|---|---|
+| SEARCH-01 | Recherche universelle. |
+| SEARCH-02 | Raccourci Ctrl + K / Cmd + K. |
+| SEARCH-03 | Recherche par nom, mot-clé et référence. |
+| SEARCH-04 | Synonymes, accents et tolérance aux fautes. |
+| SEARCH-05 | Filtres par catégorie et périmètre métier. |
+| SEARCH-06 | Recherche dans les données métier autorisées. |
+| SEARCH-07 | Commandes et actions rapides. |
+| SEARCH-08 | Historique individuel désactivable et effaçable. |
+| SEARCH-09 | Suggestions déterministes. |
+| SEARCH-10 | Recherche vocale facultative. |
+| SEARCH-11 | Aperçu rapide mutualisé. |
+| SEARCH-12 | Navigation vers les dossiers. |
+| SEARCH-13 | Autorisations serveur. |
+| SEARCH-14 | Optimisation des performances. |
+| SEARCH-15 | Mutualisation des quatre espaces. |
+| SEARCH-16 | Assistance IA facultative. |
+
+#### PREF — 18 exigences
+
+| Identifiant | Exigence |
+|---|---|
+| PREF-01 | Référentiel universel. |
+| PREF-02 | Isolation par compte. |
+| PREF-03 | Personnalisation par espace. |
+| PREF-04 | Personnalisation par organisation. |
+| PREF-05 | Préférences par mode. |
+| PREF-06 | Adaptations par appareil. |
+| PREF-07 | Synchronisation Cloud. |
+| PREF-08 | Conservation locale maîtrisée. |
+| PREF-09 | Gestion des conflits. |
+| PREF-10 | Migration des anciennes préférences. |
+| PREF-11 | Versionnage. |
+| PREF-12 | Réinitialisation totale ou partielle. |
+| PREF-13 | Import et export. |
+| PREF-14 | Modèles réutilisables. |
+| PREF-15 | Confidentialité. |
+| PREF-16 | Centre de personnalisation universel. |
+| PREF-17 | Optimisation des requêtes. |
+| PREF-18 | Préparation d’une future application mobile. |
+
+#### ACT — 18 exigences
+
+| Identifiant | Exigence |
+|---|---|
+| ACT-01 | Référentiel central des fonctionnalités. |
+| ACT-02 | Correspondance fonctionnalités et destinations. |
+| ACT-03 | Feature flags. |
+| ACT-04 | Rapprochement avec le catalogue commercial. |
+| ACT-05 | Permissions métier. |
+| ACT-06 | Prérequis opérationnels. |
+| ACT-07 | Activation progressive. |
+| ACT-08 | Présentation transparente des offres supérieures. |
+| ACT-09 | Découverte commerciale désactivable. |
+| ACT-10 | Périodes d’essai. |
+| ACT-11 | Quotas et dépassements. |
+| ACT-12 | Changements d’offre et continuité. |
+| ACT-13 | Révocation effective des droits. |
+| ACT-14 | Maintenances et suspensions. |
+| ACT-15 | Journalisation des changements sensibles. |
+| ACT-16 | Pilotage Administration. |
+| ACT-17 | Mutualisation. |
+| ACT-18 | Sécurité et non-régression. |
+
+#### RESP — 20 exigences
+
+| Identifiant | Exigence |
+|---|---|
+| RESP-01 | Sidebar responsive. |
+| RESP-02 | Mode compact. |
+| RESP-03 | Menu latéral mobile. |
+| RESP-04 | Navigation inférieure personnalisable. |
+| RESP-05 | Aperçus rapides adaptés. |
+| RESP-06 | Cartes, listes et tableaux adaptés. |
+| RESP-07 | Actions rapides terrain. |
+| RESP-08 | Navigation au clavier. |
+| RESP-09 | Lecteurs d’écran. |
+| RESP-10 | Gestion du focus. |
+| RESP-11 | Contrastes et thèmes. |
+| RESP-12 | Agrandissement du texte. |
+| RESP-13 | Réduction des animations. |
+| RESP-14 | Ergonomie tactile. |
+| RESP-15 | Préférences par appareil. |
+| RESP-16 | Portrait et paysage. |
+| RESP-17 | Connexions lentes. |
+| RESP-18 | Interruptions réseau. |
+| RESP-19 | Préparation PWA ou application mobile. |
+| RESP-20 | Recette commune. |
+
+#### MUT — 22 exigences
+
+| Identifiant | Exigence |
+|---|---|
+| MUT-01 | Architecture commune et modulaire. |
+| MUT-02 | Inventaire préalable. |
+| MUT-03 | Réutilisation prioritaire. |
+| MUT-04 | Absence de duplication injustifiée. |
+| MUT-05 | Design System universel. |
+| MUT-06 | Configurations métier spécialisées. |
+| MUT-07 | Référentiel commun de navigation. |
+| MUT-08 | Moteur universel des préférences. |
+| MUT-09 | Aperçus rapides mutualisés. |
+| MUT-10 | Vues et filtres mutualisés. |
+| MUT-11 | Services métier réutilisables. |
+| MUT-12 | Séparation interface et autorisations. |
+| MUT-13 | Compatibilité commerciale. |
+| MUT-14 | Migration progressive. |
+| MUT-15 | Compatibilité des données existantes. |
+| MUT-16 | Tests unitaires et intégration. |
+| MUT-17 | Recettes Playwright multi-espaces. |
+| MUT-18 | Performances. |
+| MUT-19 | Coûts et RSE. |
+| MUT-20 | Documentation et traçabilité. |
+| MUT-21 | Préparation des futurs modules. |
+| MUT-22 | Règles permanentes de développement. |
+
+**Contrôle de couverture documentaire : 12 + 16 + 18 + 18 + 20 + 22 = 106 identifiants distincts.** Les principes 02B et 02C sont complémentaires et ne sont pas inclus dans ce décompte.
+
+### Matrice de visibilité par mode — proposition à valider
+
+| Mode | Présentation par défaut proposée | Garde-fous |
+|---|---|---|
+| **Simplifié** | Cockpit, opérations du jour, alertes, logements, séjours/réservations, planning, missions, demandes et messagerie; favoris, raccourcis et recherche restent accessibles. | Réduire la densité, pas les capacités autorisées ni les alertes critiques. Chaque destination doit être disponible. |
+| **Standard** | Ensemble des opérations quotidiennes, relations/collaborations, stocks/ressources, catalogue, documents et gestion financière selon disponibilité. | Visibilité soumise aux contrôles métier et commerciaux; aucun mode ne donne un droit. |
+| **Expert** | Navigation détaillée, statistiques/exports, rentabilité, optimisation, équipes/délégations, intégrations et outils avancés lorsqu’ils sont réellement opérationnels et autorisés. | Les fonctionnalités absentes restent signalées comme non disponibles ou retirées; ne pas créer de promesse ni d’accès implicite. |
+
+| Fonction cible | Simplifié | Standard | Expert | Vérification préalable |
+|---|---|---|---|---|
+| Cockpit, alertes et urgences | Priorités; alertes critiques toujours visibles | Pilotage quotidien | Indicateurs et configuration avancés | Données et alertes permises; aucune alerte critique ne dépend du mode |
+| Logements, réservations et séjours | Accès aux dossiers et actions fréquentes | Gestion complète autorisée | Vues détaillées disponibles | Route, tenant, collaboration et opérations réellement implémentés |
+| Planning, ménage/linge, missions/interventions | Actions du jour et raccourcis | Planification et suivi quotidien | Vues et outils d’exploitation avancés | Ne pas transformer une suggestion en commande; conserver confirmations métier |
+| Propriétaires, artisans, messagerie, entraide | Contacts et conversations utiles | Collaboration et recherche autorisées | Gestion approfondie des collaborations | Droits actuels, offre, état et révocation; aucun annuaire/destinataire supposé disponible |
+| Stocks/inventaires et optimisation des trajets | Besoins du jour si disponibles | Suivi opérationnel disponible | Optimisation et vues avancées | Stocks actuel = estimation UI à vérifier; trajets soumis à TRAJETS-01 et prérequis |
+| Catalogue, devis/contrats, factures/règlements, rentabilité | Accès aux tâches autorisées en cours | Gestion courante | Analyse et pilotage détaillés | OFFRES-01–11, rôles, états contractuels et données financières |
+| Statistiques et exports | KPI essentiels autorisés | Synthèses opérationnelles | Analyses et exports autorisés | Cohérence, périmètre et protection des données |
+| Welcome, Channel Manager et intégrations | Aucun affichage comme opérationnel par défaut | Disponible si toutes les conditions sont réunies | Paramétrage avancé si activé | Welcome reste opt-in développement dans le code observé; disponibilité Channel/Intégrations non démontrée ici |
+| Équipes/délégations, documents, profil/paramètres | Profil, aide et documents utiles restent trouvables | Gestion quotidienne autorisée | Gestion approfondie si disponible | Mandat, droits et capacité réelle; route seule insuffisante |
+| Favoris, actions rapides et recherche | Accessibles dans les trois modes | Accessibles dans les trois modes | Accessibles dans les trois modes | Chaque résultat revalide l’accès; recherche métier nécessite contrôles serveur/RLS |
+
+La liste de fonctionnalités visées (dont Welcome, Channel Manager, cartographie, entraide et automatisations) n’est pas une preuve de livraison. L’utilisateur peut personnaliser l’affichage dans les limites des contrôles obligatoires.
+
+### Principes confirmés par la propriétaire — 23 décembre 2026
+
+Les recherches ciblées dans le dépôt et l’historique Git accessible n’ont retrouvé ni les références exactes UX-COMMUN-05 et LOG-03, ni un registre explicite des 130 arbitrages UX Propriétaire. Ne pas leur attribuer de section ou de décision inventée. La propriétaire confirme pour la présente consolidation : généraliser Simplifié, Standard et Expert; assurer la cohérence des interfaces des quatre espaces; réutiliser les composants existants; généraliser le tiroir d’aperçu rapide développé côté Propriétaire; l’ouvrir dans une colonne latérale droite sans quitter la page sur ordinateur et l’adapter aux écrans plus petits; adapter son contenu aux droits et au métier; éviter toute duplication injustifiée.
+
+Le commit `be35afcc` du 18 décembre est retrouvé pour la consolidation des arbitrages UX et du socle commun; le Master Plan documente `PLS-DESIGN-LOGEMENTS-V3` et précise que la référence `PlanetLS-Logements-V3-Reference.tsx` est introuvable. Aucun fichier portant ce nom n’a été trouvé dans le worktree. `OWNER-COCKPIT-UX-03` est documenté et son historique Git remonte notamment à `eca80c09`; ses réalisations et limites sont décrites dans sa section dédiée. Ces éléments ne prouvent pas que les 130 arbitrages Propriétaire ont tous été rapprochés.
+
+### Compatibilité des modes et proposition de migration
+
+**État statique.** Concierge déclare actuellement `essential | expert` et persiste le cockpit sous `planetls-concierge-dashboard-preferences`; les widgets ont une clé distincte `planetls.concierge.dashboard.widgets`. Les groupes et le rail utilisent `planetls-concierge-sidebar-groups` et `planetls-concierge-sidebar-rail`. Ces clés ne contiennent pas l’identité du compte. À l’inverse, Owner utilise `planetls:owner-cockpit:v1:<userId>:<management>` et possède déjà Simplifié, Standard et Expert. L’état vérifié se trouve dans `dashboardModes.ts`, `ConciergeDashboardModeControls.tsx`, `conciergeNavigation.ts` et `useOwnerCockpitPreferences.ts`; aucune synchronisation Cloud n’est démontrée.
+
+**Proposition, non implémentée.** Définir un schéma versionné par compte, espace, organisation/contexte et mode; conserver les préférences indépendantes de chaque mode. Mapper `essential` vers `simple` uniquement comme correspondance d’interface et `expert` vers `expert`; initialiser Standard avec ses propres défauts, sans copier les réglages d’Expert. Ne jamais interpréter ce mapping comme l’offre commerciale Essentiel ou comme un droit.
+
+Les anciennes valeurs Concierge étant partagées au niveau du navigateur, leur propriétaire ne peut pas être établi de façon sûre. Ne pas les migrer silencieusement vers le compte connecté ni les supprimer. Après authentification, proposer éventuellement un import explicitement confirmé; sinon conserver l’ancien stockage intact et initialiser les préférences isolées avec les défauts. La migration et tout changement d’organisation/offre devront réévaluer les droits côté serveur; le mode et les favoris ne constituent jamais une permission.
+
+### Catégories canoniques et destinations
+
+Conserver exactement cet ordre et ces libellés validés le 18 décembre :
+
+| Catégorie | Correspondance observée dans la sidebar de travail | État et décision |
+|---|---|---|
+| **Opérations** | Planning, Missions et interventions, Maintenance, Voyageurs et séjours, Logements; Welcome sous opt-in développement seulement. | Routes présentes; Welcome n’est pas une destination de production. Vérifier rôles, disponibilité et protections avant toute activation publique. |
+| **Relations et communication** | Contacts propriétaires, Messagerie. | Réutiliser ces routes sans dupliquer les points d’entrée. |
+| **Réseau et collaborations** | Rechercher un propriétaire, Mes demandes. | Vérifier les états de collaboration, révocation et périmètre avant les raccourcis ou favoris. |
+| **Stocks et ressources** | « Besoins estimés en stock » vers `/dashboard/concierge/stocks`. | Interface existante d’estimation/recommandation; ne pas la présenter comme inventaire persistant sans preuve. |
+| **Services et commercial** | Catalogue et packs de services. | Disponibilité commerciale et métier à contrôler séparément. |
+| **Gestion de l’activité** | Documents, Devis et factures, Suivi financier. | Conserver l’entrée unique de facturation et vérifier chaque destination selon rôle/offre. |
+| **Compte et assistance** | Paramètres, Mon compte. | Aucune entrée d’aide autonome n’est ajoutée sans parcours dédié. |
+
+**État du code au début de la consolidation (HEAD `f866cfc0`).** Le worktree contenait déjà des modifications non commitées de `sidebarconfig.tsx` et `concierge-sidebar.test.mts` qui regroupent les entrées dans ces sept catégories et ajoutent la destination Stocks avec un libellé estimatif. Ces changements préexistants sont préservés; leur auteur, leur finalisation et leur exécution de tests ne sont pas établis par cette mission. Ne pas les déclarer livrés. Les routes Alertes, Urgences, Équipe et autres pages non référencées dans la sidebar restent des candidates à l’inventaire, pas des ajouts approuvés. La présence d’une page ne prouve ni disponibilité opérationnelle, ni permission.
+
+### Composants et préférences à réutiliser
+
+| Besoin | Existant à étendre en priorité | État / limite |
+|---|---|---|
+| Sidebar des quatre rôles | `src/app/components/dashboard/Sidebar/Sidebar.tsx`, `SidebarItem.tsx`, `sidebarconfig.tsx`, `Sidebar.module.scss` | Shell partagé et thèmes métier existants; ne pas dupliquer quatre sidebars. |
+| Navigation Conciergerie | `ConciergeSidebarLink.tsx`, `conciergeNavigation.ts` | Lien actif, regroupement, préférences de groupes/rail et compteur déjà présents; vérifier isolation par compte et révoquer les destinations devenues interdites. |
+| Modes | `src/app/dashboard/concierge/dashboardModes.ts`, `ConciergeDashboardModeControls.tsx`; `src/features/owner-dashboard/ownerCockpit.types.ts` | Réutiliser la sémantique et les contrôles existants sans fusionner modes d’affichage, modes métier ou offres. |
+| Préférences Propriétaire | `useOwnerCockpitPreferences.ts`, `OwnerWidgetCustomizer.tsx` | Modèle local par compte et mode de gestion; pas de synchronisation Cloud. Référence, pas moteur universel déjà livré. |
+| Aperçu rapide | `src/features/owner-dashboard/PropertyQuickDrawer.tsx` | Référence d’interaction/focus à généraliser seulement après tests mobile et autorisations. |
+| Cadre et mobile | `src/app/dashboard/layout.tsx`, `DashboardMobileExperience`, `DashboardBottomNav` | Rapprocher le menu latéral des raccourcis mobiles et vérifier les quatre espaces. |
+| Administration | `src/app/dashboard/admin/adminNavigation.ts`, `src/components/dashboard/Sidebar/Sidebar.tsx` | Navigation secondaire distincte; conserver son périmètre Administration. |
+| Icônes et thèmes | `react-icons/fi`, `PublicIcon` et tokens SCSS existants | Réutiliser les ressources PlanetLS; libellés accessibles, décorations masquées. |
+
+L’état Conciergerie utilise actuellement des clés `localStorage` qui ne sont pas toutes isolées par compte; les préférences Propriétaire du cockpit sont, elles, indexées par compte et mode de gestion. Le contrat cible 02F doit définir l’héritage et la migration avant d’introduire une synchronisation. Favoris et recherche ne sont pas déclarés livrés par leur seule présence dans les arbitrages.
+
+### Disponibilité, dépendances et critères de GO
+
+Pour toute destination, évaluer indépendamment : (1) disponibilité technique, (2) activation environnement, (3) droit commercial, (4) autorisation métier, (5) prérequis opérationnel, (6) préférence d’affichage. Les quatre premiers contrôles d’accès et de sécurité ne peuvent être remplacés par un état visuel, un favori ou un changement de mode. Tester l’accès direct, les changements de compte/organisation/offre, la suspension et la révocation. Les recherches, compteurs, aperçus, historiques et caches ne doivent révéler aucune donnée interdite.
+
+**Dépendance bloquante P0 : SEC-COLLAB.** Conserver son NO-GO sécurité et le NO-GO bêta global; ne pas modifier ses fichiers ni lever ses blocages. Les autorisations serveur, l’isolation, la révocation et RLS doivent être vérifiées dans une mission dédiée avant de relier favoris, recherche métier, préférences Cloud ou dossiers de collaboration. Respecter également OFFRES-01–11, PLS-DS-001, les arbitrages Propriétaire, ENTRAIDE, TRAJETS, STOCKS, VOYAGEURS-IA, CHANNEL, Welcome, IA-COM et MFA sans les redéfinir.
+
+**Rapprochement documentaire restant.** OWNER-COCKPIT-UX-03 et les sections PLS-ENTRAIDE-01, PLS-TRAJETS-01, PLS-STOCKS-01, PLS-VOYAGEURS-IA-01 et PLS-CHANNEL-01 sont présents dans le Master Plan; conserver leurs statuts et prérequis. UX-COMMUN-05, LOG-03 et le registre des 130 arbitrages UX Propriétaire restent à fournir ou à localiser par la propriétaire. Vérifier leurs documents sources avant les lots qui dépendent de ces règles; aucun arbitrage n’est redéfini ici.
+
+**GO d’implémentation** uniquement par lots autorisés, après inventaire, exigences disponibles, accès serveur/RLS revus, tests ciblés et recettes clavier/responsive des quatre espaces. **NO-GO bêta maintenu** tant que les blocages P0 et critères de recette réels ne sont pas levés; aucune recette navigateur, RLS, Cloud ou production n’est revendiquée par cette consolidation documentaire.
+
+### Feuille de route proposée — 12 lots non exécutés
+
+| Lot | Objectif, fichiers candidats et réutilisation | Priorité / dépendances | Recette d’acceptation | Agent recommandé |
+|---|---|---|---|---|
+| **01 — Inventaire** | Consolider les décisions et l’inventaire; `AGENTS.md`, Master Plan, composants et tests ci-dessus. | P1; préalable aux lots suivants. | Statuts documentaires sourcés; aucune affirmation fondée sur une page seule. | Copilot |
+| **02 — Sécurité** | Matrice routes, serveur, rôles, organisation, révocation et RLS; réutiliser les contrôles existants, sans les contourner. | P0; SEC-COLLAB et revue Codex requis. | Accès légitimes et refus inter-comptes/organisations, accès direct, changement/suspension/révocation sur base de recette autorisée. | Codex |
+| **03 — Sept catégories** | Réorganiser la configuration existante, `Sidebar.tsx`, `conciergeNavigation.ts` et `concierge-sidebar.test.mts`. | P1; lot 02 doit garantir que la navigation ne sert pas de permission. | Libellés/ordre canoniques, destinations uniques disponibles, route profonde, états actifs, pas de lien mort. | Copilot |
+| **04 — Trois modes** | Généraliser le mécanisme depuis les contrôles Owner/Concierge; tester la migration `essential` vers Simplifié. | P1; dépend des lots 01–03 et de la validation de la matrice. | Chaque mode, personnalisation, alertes critiques, changement de compte; droits identiques. | Copilot |
+| **05 — Préférences** | Définir référentiel et résolution des préférences existantes; étendre le hook Owner seulement après inventaire. | P1; lot 02 pour toute donnée Cloud, lot 04 pour le modèle. | Isolation, héritage, conflits, réinitialisation, migration sûre, aucun réglage perdu. | Copilot local; Codex pour Cloud/RLS |
+| **06 — Favoris et raccourcis** | Étendre navigation et préférences existantes; ne pas dupliquer les liens. | P2; lots 02, 03 et 05. | Clavier/glisser-déposer, suppression, accès révoqué, confirmations, absence de doublons. | Copilot |
+| **07 — Disponibilité et offres** | Relier destinations aux référentiels réels, flags, offres et prérequis sans modifier les tarifs. | P1; revue sécurité/commerciale, lot 02. | Six contrôles indépendants, états honnêtes, révocation effective, pas de données confidentielles. | Codex |
+| **08 — Responsive/accessibilité** | Étendre shell/styles et raccourcis mobiles; s’appuyer sur les composants actuels. | P1; lots 03–04. | Largeurs 320–1920, clavier, focus, lecteur d’écran, contraste, zoom, réduction motion, tactile, thèmes et quatre rôles. | Copilot |
+| **09 — Synchronisation Cloud** | Concevoir puis implémenter la synchronisation/versionnage des préférences et conflits. | P2; lot 02, modèle du lot 05, validation RLS et autorisation explicite. | Changement compte/organisation, conflit multi-appareil, révocation, confidentialité, tests RLS. | Codex |
+| **10 — Recherche métier et aperçus** | Déployer recherche de destinations puis recherche métier et `PropertyQuickDrawer` selon disponibilité. | P1; lots 02, 05 et 07; éviter tout fournisseur externe sans justification. | Ctrl/Cmd+K, accents, filtres, serveurs/RLS, absence de fuite dans résultats/compteurs/historique/cache, focus retour. | Codex |
+| **11 — Extensions facultatives** | Évaluer voix, IA, PWA/mobile et automatisations sans les présenter comme disponibles. | P3; lots 02, 07 et 10, validation coûts/confidentialité. | Consentement, option de désactivation, aucune action métier sans validation; aucun appel IA payant requis. | Copilot UI; Codex intégrations |
+| **12 — Audit et recette** | Audit final quatre espaces; tests ciblés, TypeScript, lint, Playwright et performance. | P1; dépend des lots livrés, aucun GO automatique. | Matrice complète des rôles, offres, modes, appareils, routes, permissions et non-régressions; preuves d’exécution datées. | Codex (sécurité); Copilot (UI) |
+
+### Recette globale et limites
+
+Préparer sans prétendre l’exécuter ici : architecture commune et adaptations métier; catégories et destinations disponibles; trois modes, alertes, favoris, raccourcis et recherche; préférences et changements de compte/organisation/offre; activations; accès serveur/RLS, isolation et révocation; absence de fuite dans recherche, compteurs et caches; accès directs; bureau/tablette/mobile, clavier, lecteur d’écran, focus, contrastes et thèmes; réseau lent/interrompu; régressions Owner/Concierge/Prestataire/Admin. Prévoir tests unitaires, intégration et Playwright multi-espaces, TypeScript, ESLint et performance selon les lots.
+
+**Résultat documentaire de la mission du 23 décembre :** 8/8 arbitrages enregistrés comme décisions de conception validées; implémentation non déclarée terminée; SEC-COLLAB reste P0/NO-GO; bêta globale NO-GO; aucune modification Supabase, recette réelle, déploiement, commit ou push.
 
 ### Inventaire de mutualisation
 

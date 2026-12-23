@@ -233,7 +233,9 @@ export async function POST(req: NextRequest) {
     const permission = continuous ? await continuousAuthorization(dbAny, collaboration) : null;
     if (continuous) {
       const actions = metadata.requested_actions ?? [];
-      if (!permission || !Array.isArray(actions) || (actions.length === 0
+      if (!permission || !permission.coversPeriod(checkInAt, checkOutAt)
+        || (isUuidLike(propertyId) && propertyId !== permission.request.property_id)
+        || !Array.isArray(actions) || (actions.length === 0
         ? !permission.serviceState("admin_booking_management")
         : actions.some(action => {
           const need = normalizeStayNeed(action);

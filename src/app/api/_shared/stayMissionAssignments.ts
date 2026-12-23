@@ -187,6 +187,12 @@ export async function createOrReuseStayMissions(input: {
     const contract = contracts.get(collaboration.id);
     const version = contract ? versionByContract.get(contract.id) ?? null : null;
     const permission = permissions.get(collaboration.id);
+    if (permission) {
+      const timing = missionTiming(input.reservation, assignment.need);
+      if (!timing || !permission.coversPeriod(timing.start, timing.end)) {
+        return { ok: false, error: "Mission hors période contractuelle.", status: 409 };
+      }
+    }
     const serviceState = permission
       ? permission.serviceState(STAY_NEED_SERVICE_SLUGS[assignment.need])
       : getServiceState(version, assignment.need);

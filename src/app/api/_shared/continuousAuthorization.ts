@@ -68,6 +68,15 @@ export async function continuousAuthorization(db: LooseSupabaseClient, row: Link
     quote: quote.data,
     request: request.data,
     contractId: contract.data.id as string,
+    coversPeriod(start: string, end: string) {
+      const from = new Date(start), until = new Date(end);
+      if (!(from < until)) return false;
+      const lastDay = until.toISOString().slice(0, 10);
+      return from.toISOString().slice(0, 10) >= duration.startsOn
+        && (!duration.endsOn || lastDay <= duration.endsOn)
+        && (!row.ends_on || lastDay <= row.ends_on)
+        && collaborationLifecycle(row, until).canCreateInterventions;
+    },
     serviceState(slug: string) {
       if (!slugs.includes(slug) || !agreed.includes(slug)) return null;
       const need = getStayNeedForServiceSlug(slug);
