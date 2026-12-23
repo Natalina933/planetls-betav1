@@ -1,9 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
+import { createElement } from "react";
+import { renderToString } from "react-dom/server";
+import { displayModes, displayModeOptions, preferenceKey } from "../features/shared/displayModes.ts";
+import { readLocalPreference, saveLocalPreference, useLocalPreference } from "../features/shared/useLocalPreference.ts";
+import { conciergeKey } from "../app/dashboard/concierge/conciergePreferences.ts";
+import { parseConciergeDashboardPreferences } from "../app/dashboard/concierge/dashboardModes.ts";
 import {
-  CONCIERGE_GROUPS_KEY,
-  CONCIERGE_RAIL_KEY,
+  conciergeGroupsForMode,
   getConciergeActiveLabel,
   groupConciergeNavigation,
   parseConciergeGroups,
@@ -12,24 +17,133 @@ import {
 const directory = "../app/components/dashboard/Sidebar/";
 const sidebarSource = readFileSync(new URL(directory + "sidebarconfig.tsx", import.meta.url), "utf8");
 const config = sidebarSource.split("  concierge: [")[1].split("  provider: [")[0];
-const entries = [...config.matchAll(/(?:section: "([^"]+)", )?label: "([^"]+)",\s*path: "([^"]+)"/g)]
+const allEntries = [...config.matchAll(/(?:section: "([^"]+)", )?label: "([^"]+)",\s*path: "([^"]+)"/g)]
   .map(([, section, label, path]) => ({ section, label, path }));
+const entries = allEntries.filter(item => item.path !== "/dashboard/concierge/welcome");
 const groups = groupConciergeNavigation(entries);
 const prefix = "/dashboard/concierge";
+
+test("les trois modes conservent les mêmes destinations et la sélection, y compris Welcome si activé", () => {
+  assert.deepEqual(Object.values(displayModes), ["Simplifié", "Standard", "Expert"]);
+  for (const list of [entries, allEntries]) {
+    for (const mode of displayModeOptions) {
+      const result = conciergeGroupsForMode(list, mode);
+      if (mode === "simple") {
+        assert.deepEqual(result[0].items.map(item => item.label), [
+          "Tableau de bord", "Planning", "Missions et interventions", "Voyageurs et séjours",
+          "Logements", "Messagerie", "Mon compte",
+        ]);
+        assert.equal(result[1].section, "Toutes les autres fonctionnalités");
+        assert.ok(result[1].items.some(item => item.label === "Documents"));
+      } else assert.deepEqual(result, groupConciergeNavigation(list));
+      const visible = result.flatMap(group => group.items);
+      assert.deepEqual(visible.map(item => item.path).sort(), list.map(item => item.path).sort());
+      assert.equal(getConciergeActiveLabel(visible, prefix + "/profile", "tab=documents"), "Documents");
+      assert.equal(getConciergeActiveLabel(visible, prefix + "/interventions/new", ""), "Missions et interventions");
+    }
+  }
+});
+
+test("les préférences invalides reviennent au mode Standard sans dépendre de l’offre", () => {
+  for (const raw of [null, "{", "null", "{}", '{"mode":"business"}', '{"mode":"constructor"}']) {
+    assert.equal(parseConciergeDashboardPreferences(raw, "standard").mode, "standard");
+  }
+  for (const mode of displayModeOptions) {
+    const prefs = parseConciergeDashboardPreferences(JSON.stringify({ mode, operatingMode: "mixed", offer: "free" }), "standard");
+    assert.deepEqual(prefs, { mode, operatingMode: "mixed", contrast: "standard", textScale: "normal" });
+  }
+});
+
+test("les préférences déjà rattachées à un compte préservent les modes compatibles", () => {
+  assert.notEqual(conciergeKey("A", "dashboard"), conciergeKey("B", "dashboard"));
+  assert.notEqual(conciergeKey("A", "dashboard"), preferenceKey("owner", "A", "dashboard"));
+  assert.equal(conciergeKey(null, "dashboard"), null);
+  assert.equal(conciergeKey(" ", "dashboard"), null);
+  assert.equal(parseConciergeDashboardPreferences('{"mode":"essential"}', "standard").mode, "simple");
+  assert.equal(parseConciergeDashboardPreferences('{"mode":"expert"}', "standard").mode, "expert");
+  assert.equal(parseConciergeDashboardPreferences('{"mode":"standard"}', "expert").mode, "standard");
+});
+
+test("le hook n’importe pas automatiquement les anciennes préférences anonymes", () => {
+  const source = readFileSync(new URL("../app/dashboard/concierge/useConciergePreferences.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(source, /migrateConciergePreferences|CONCIERGE_DASHBOARD_STORAGE_KEY/);
+  assert.match(source, /status === "authenticated"/);
+  assert.match(source, /conciergeKey\(account, "dashboard"\)/);
+});
+
+test("le repli mémoire est isolé par espace et par compte si localStorage est indisponible", () => {
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+  const blockedWindow = {
+    get localStorage(): Storage { throw new Error("storage blocked"); },
+    dispatchEvent: () => true,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  } as unknown as Window;
+  Object.defineProperty(globalThis, "window", { configurable: true, value: blockedWindow });
+  try {
+    const keyA = conciergeKey("memory-test-A", "dashboard")!;
+    const keyB = conciergeKey("memory-test-B", "dashboard")!;
+    const ownerKey = preferenceKey("owner", "memory-test-A", "dashboard");
+    assert.equal(readLocalPreference(keyA), null);
+    saveLocalPreference(keyA, '{"mode":"expert"}');
+    assert.equal(readLocalPreference(keyA), '{"mode":"expert"}');
+    assert.equal(readLocalPreference(keyB), null);
+    assert.equal(readLocalPreference(ownerKey), null);
+    saveLocalPreference(null, "ignored");
+  } finally {
+    if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow);
+    else Reflect.deleteProperty(globalThis, "window");
+  }
+});
+
+test("le snapshot serveur du hook ne lit pas localStorage", () => {
+  function PreferenceProbe() {
+    const [value] = useLocalPreference("planetls:concierge:ssr-test:dashboard");
+    return createElement("span", null, value ?? "default");
+  }
+  assert.equal(renderToString(createElement(PreferenceProbe)), "<span>default</span>");
+});
+
+test("les contrôles partagent la préférence et les alertes restent indépendantes du mode", () => {
+  for (const file of [directory + "Sidebar.tsx", "../app/dashboard/concierge/ConciergeDashboardModeControls.tsx"]) {
+    const source = readFileSync(new URL(file, import.meta.url), "utf8");
+    assert.match(source, /useConciergePreferences\(/);
+    assert.match(source, /updatePreference\("mode",/);
+  }
+  for (const file of ["../app/components/dashboard/navbar/DashboardNavbar.tsx", "../app/dashboard/concierge/ConciergeReferenceDashboard.tsx"]) {
+    const source = readFileSync(new URL(file, import.meta.url), "utf8");
+    assert.match(source, /\/dashboard\/concierge\/alertes/);
+    assert.doesNotMatch(source, /useConciergePreferences/);
+  }
+});
 
 test("la sidebar Conciergerie conserve l’ordre et les destinations des rubriques retenues", () => {
   assert.deepEqual(groups.map(({ section, items }) => [section, items.map(({ label, path }) => [label, path.slice(prefix.length) || "/"])]), [
     [undefined, [["Tableau de bord", "/"]]],
     ["Opérations", [["Planning", "/planning"], ["Missions et interventions", "/missions"], ["Maintenance", "/maintenance"], ["Voyageurs et séjours", "/sejours"], ["Logements", "/logements"]]],
-    ["Relations et communication", [["Contacts propriétaires", "/contacts"], ["Rechercher un propriétaire", "/recherche"], ["Mes demandes", "/demandes"], ["Messagerie", "/messages"]]],
-    ["Services et partenaires", [["Catalogue et packs de services", "/services-packages"]]],
+    ["Relations et communication", [["Contacts propriétaires", "/contacts"], ["Messagerie", "/messages"]]],
+    ["Réseau et collaborations", [["Rechercher un propriétaire", "/recherche"], ["Mes demandes", "/demandes"]]],
+    ["Stocks et ressources", [["Besoins estimés en stock", "/stocks"]]],
+    ["Services et commercial", [["Catalogue et packs de services", "/services-packages"]]],
     ["Gestion de l’activité", [["Documents", "/profile?tab=documents"], ["Devis et factures", "/billing"], ["Suivi financier", "/finances/overview"]]],
     ["Compte et assistance", [["Paramètres", "/settings"], ["Mon compte", "/profile?tab=overview"]]],
   ]);
 });
 
-test("les routes existent et la facturation n’a qu’une entrée", () => {
-  const paths = entries.map(({ path }) => path);
+test("Welcome reste une démo conditionnelle des opérations", () => {
+  assert.match(config, /process\.env\.NODE_ENV === "development" && process\.env\.NEXT_PUBLIC_PLANETLS_WELCOME_DEMO === "true"\s*\? \[\{ label: "PlanetLS Welcome"/);
+  assert.equal(groupConciergeNavigation(allEntries).find(group => group.section === "Opérations")?.items.at(-1)?.path, prefix + "/welcome");
+  assert.equal(getConciergeActiveLabel(entries, prefix + "/welcome", ""), undefined);
+});
+
+test("les routes existent et chaque destination est unique et active", () => {
+  const paths = allEntries.map(({ path }) => path);
+  assert.equal(new Set(paths).size, paths.length);
+  assert.equal(new Set(allEntries.map(item => item.label)).size, paths.length);
+  for (const { path, label } of allEntries) {
+    const [pathname, query = ""] = path.split("?");
+    assert.equal(getConciergeActiveLabel(allEntries, pathname, query), label);
+  }
   for (const path of paths) {
     assert.ok(existsSync(new URL(`../app${path.split("?")[0]}/page.tsx`, import.meta.url)), path);
   }
@@ -55,9 +169,9 @@ test("une seule entrée correspond à une destination, y compris les détails et
 
 test("les préférences de groupes restaurent seulement les rubriques connues", () => {
   const sections = groups.flatMap(({ section }) => section ? [section] : []);
+  assert.deepEqual(parseConciergeGroups(JSON.stringify(sections), sections), sections);
   assert.deepEqual(parseConciergeGroups('["Opérations","Compte et assistance","Opérations","ancien"]', sections), ["Opérations", "Compte et assistance"]);
   for (const value of [null, "{", "{}", "true"]) assert.deepEqual(parseConciergeGroups(value, sections), []);
-  assert.notEqual(CONCIERGE_GROUPS_KEY, CONCIERGE_RAIL_KEY);
 });
 
 test("le contrat de rendu maintient le clavier, le rail et le polling des demandes", () => {

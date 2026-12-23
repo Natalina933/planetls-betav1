@@ -21,6 +21,7 @@ import type { ConciergeDashboardEvent } from "./useConciergeDashboardData";
 import { getConciergeEventStatus } from "./missionDisplay";
 import { Badge, Card } from "@/components/ui";
 import ConciergeRoutePreview from "./ConciergeRoutePreview";
+import ConciergeDashboardModeControls from "./ConciergeDashboardModeControls";
 import styles from "./ConciergeReferenceDashboard.module.scss";
 
 type ConciergeReferenceDashboardProps = {
@@ -186,6 +187,15 @@ export default function ConciergeReferenceDashboard({
                         ) : null}
                     </Card>
                 ))}
+            </section>
+
+            <section className={`${styles.card} ${styles.modePreferences}`} aria-label="Préférences du dashboard">
+                <header className={styles.cardHeader}>
+                    <div><span className={styles.eyebrow}>Préférences</span><h2>Mode d’affichage</h2></div>
+                </header>
+                <div className={styles.modePreferencesBody}>
+                    <ConciergeDashboardModeControls />
+                </div>
             </section>
 
             <section className={styles.mainGrid} aria-label="Pilotage de la journée">

@@ -35,6 +35,10 @@
     box-shadow: 0 4px 12px rgb(30 40 35 / 5%);
 }
 
+.modePreferencesBody {
+    padding: var(--ds-space-3);
+}
+
 .cardHeader {
     min-height: 46px;
     display: flex;

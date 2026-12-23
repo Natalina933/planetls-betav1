@@ -1,20 +1,16 @@
+import type { DisplayMode } from "../../../../features/shared/displayModes";
+
 type Entry = { label: string; path: string };
 
 export const CONCIERGE_GROUPS_KEY = "planetls-concierge-sidebar-groups";
 export const CONCIERGE_RAIL_KEY = "planetls-concierge-sidebar-rail";
 
-export function readConciergePreference(key: string) {
-  try { return window.localStorage.getItem(key); } catch { return null; }
-}
-
-export function saveConciergePreference(key: string, value: string) {
-  try { window.localStorage.setItem(key, value); } catch { /* Preferences are optional. */ }
-}
-
 export function parseConciergeGroups(value: string | null, sections: readonly string[]): string[] {
   try {
     const stored: unknown = JSON.parse(value ?? "[]");
-    return Array.isArray(stored) ? sections.filter(section => stored.includes(section)) : [];
+    if (!Array.isArray(stored)) return [];
+    return sections.filter(section => stored.includes(section)
+      || (section === "Services et commercial" && stored.includes("Services et partenaires")));
   } catch {
     return [];
   }
@@ -27,6 +23,17 @@ export function groupConciergeNavigation<T extends Entry & { section?: string }>
     groups[groups.length - 1].items.push(item);
   }
   return groups;
+}
+
+const dailyPaths = new Set(["", "/planning", "/missions", "/sejours", "/logements", "/messages", "/profile?tab=overview"]
+  .map(suffix => "/dashboard/concierge" + suffix));
+
+export function conciergeGroupsForMode<T extends Entry & { section?: string }>(items: readonly T[], mode: DisplayMode) {
+  if (mode !== "simple") return groupConciergeNavigation(items);
+  return [
+    { section: undefined, items: items.filter(item => dailyPaths.has(item.path)) },
+    { section: "Toutes les autres fonctionnalités", items: items.filter(item => !dailyPaths.has(item.path)) },
+  ].filter(group => group.items.length);
 }
 
 /** Une seule entrée courante, même lorsque deux liens partagent une destination. */

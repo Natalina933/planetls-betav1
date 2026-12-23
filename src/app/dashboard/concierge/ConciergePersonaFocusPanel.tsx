@@ -11,7 +11,7 @@ type ConciergePersonaFocusPanelProps = {
 };
 
 export default function ConciergePersonaFocusPanel({ mode }: ConciergePersonaFocusPanelProps) {
-  const isEssential = mode === "essential";
+  const isEssential = mode === "simple";
   const items = isEssential
     ? [
         {
@@ -50,7 +50,7 @@ export default function ConciergePersonaFocusPanel({ mode }: ConciergePersonaFoc
 
   return (
     <DashboardPanel
-      title={isEssential ? "Mode essentiel" : "Mode expert"}
+      title={isEssential ? "Mode simplifié" : mode === "standard" ? "Mode standard" : "Mode expert"}
       bodyClassName={styles.body}
       action={
         <Link href="/dashboard/concierge/profile?tab=missions" className={styles.panelAction}>

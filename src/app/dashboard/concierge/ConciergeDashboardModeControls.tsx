@@ -1,71 +1,34 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
+import { displayModeOptions } from "../../../features/shared/displayModes";
+import { useConciergePreferences } from "./useConciergePreferences";
 import {
   CONCIERGE_DASHBOARD_MODE_CONFIG,
   CONCIERGE_OPERATING_MODE_CONFIG,
-  CONCIERGE_DASHBOARD_STORAGE_KEY,
-  getDefaultConciergeDashboardMode,
-  getDefaultConciergeOperatingMode,
-  parseConciergeDashboardPreferences,
   type ConciergeContrastMode,
-  type ConciergeDashboardMode,
   type ConciergeOperatingMode,
-  type ConciergeDashboardPreferences,
   type ConciergeTextScale,
 } from "./dashboardModes";
 import styles from "./ConciergeDashboardModeControls.module.scss";
 
-type ConciergeDashboardModeControlsProps = {
-  experienceLevel?: string | null;
-  onPreferencesChange: (preferences: ConciergeDashboardPreferences) => void;
-};
-
-export default function ConciergeDashboardModeControls({
-  experienceLevel,
-  onPreferencesChange,
-}: ConciergeDashboardModeControlsProps) {
-  const fallbackMode = getDefaultConciergeDashboardMode(experienceLevel);
-  const fallbackOperatingMode = getDefaultConciergeOperatingMode();
-  const [preferences, setPreferences] = useState<ConciergeDashboardPreferences>(() => ({
-    mode: fallbackMode,
-    operatingMode: fallbackOperatingMode,
-    textScale: "normal",
-    contrast: "standard",
-  }));
-
+export default function ConciergeDashboardModeControls() {
+  const { preferences, updatePreference } = useConciergePreferences();
+  const { mode, operatingMode, textScale, contrast } = preferences;
   useEffect(() => {
-    const nextPreferences = parseConciergeDashboardPreferences(
-      window.localStorage.getItem(CONCIERGE_DASHBOARD_STORAGE_KEY),
-      fallbackMode,
-      fallbackOperatingMode,
-    );
-    setPreferences(nextPreferences);
-    onPreferencesChange(nextPreferences);
-  }, [fallbackMode, fallbackOperatingMode, onPreferencesChange]);
+    const { dataset } = document.body;
+    dataset.conciergeDashboardMode = mode;
+    dataset.conciergeOperatingMode = operatingMode;
+    dataset.conciergeTextScale = textScale;
+    dataset.conciergeContrast = contrast;
+    return () => {
+      delete dataset.conciergeDashboardMode;
+      delete dataset.conciergeOperatingMode;
+      delete dataset.conciergeTextScale;
+      delete dataset.conciergeContrast;
+    };
+  }, [mode, operatingMode, textScale, contrast]);
 
-  useEffect(() => {
-    document.body.dataset.conciergeDashboardMode = preferences.mode;
-    document.body.dataset.conciergeOperatingMode = preferences.operatingMode;
-    document.body.dataset.conciergeTextScale = preferences.textScale;
-    document.body.dataset.conciergeContrast = preferences.contrast;
-    onPreferencesChange(preferences);
-
-    try {
-      window.localStorage.setItem(CONCIERGE_DASHBOARD_STORAGE_KEY, JSON.stringify(preferences));
-    } catch {
-      // Dashboard preferences are a comfort feature and should never block rendering.
-    }
-  }, [onPreferencesChange, preferences]);
-
-  const updatePreference = <TKey extends keyof ConciergeDashboardPreferences>(
-    key: TKey,
-    value: ConciergeDashboardPreferences[TKey],
-  ) => {
-    setPreferences((current) => ({ ...current, [key]: value }));
-  };
-
-  const modeOptions: ConciergeDashboardMode[] = ["essential", "expert"];
   const operatingModeOptions: ConciergeOperatingMode[] = ["airbnb_cohost", "conciergerie", "provider", "mixed"];
   const textOptions: Array<{ value: ConciergeTextScale; label: string }> = [
     { value: "normal", label: "A" },
@@ -79,7 +42,7 @@ export default function ConciergeDashboardModeControls({
   return (
     <section className={styles.controls} aria-label="Préférences du dashboard">
       <div className={styles.modeGroup} role="group" aria-label="Mode d'affichage">
-        {modeOptions.map((mode) => (
+        {displayModeOptions.map((mode) => (
           <button
             key={mode}
             type="button"

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -49,16 +49,15 @@ import {
   type ConciergeDashboardRequest,
   type ConciergeOwnerProfile,
 } from "./useConciergeDashboardData";
+import { useConciergePreferences } from "./useConciergePreferences";
+import { conciergeKey } from "./conciergePreferences";
+import { useLocalPreference } from "../../../features/shared/useLocalPreference";
 import ConciergeDashboardModeControls from "./ConciergeDashboardModeControls";
 import ConciergeRoutePreview from "./ConciergeRoutePreview";
 import ConciergeReferenceDashboard from "./ConciergeReferenceDashboard";
 import {
   CONCIERGE_OPERATING_MODE_CONFIG,
-  CONCIERGE_WIDGET_STORAGE_KEY,
-  DEFAULT_CONCIERGE_DASHBOARD_PREFERENCES,
-  DEFAULT_CONCIERGE_WIDGETS,
   parseConciergeWidgets,
-  type ConciergeDashboardPreferences,
   type ConciergeWidgetId,
 } from "./dashboardModes";
 import { DashboardConfigurationCard, CONCIERGE_CONFIGURATION_STEPS } from "@/features/shared/components";
@@ -604,12 +603,9 @@ export default function DashboardPage() {
   } = useConciergeDashboardData(isAuthenticated);
 
   const conciergeName = user?.firstName || user?.company_name || user?.username || "Christa";
-  const [dashboardPreferences, setDashboardPreferences] = useState<ConciergeDashboardPreferences>(
-    DEFAULT_CONCIERGE_DASHBOARD_PREFERENCES,
-  );
-  const [syncedOperatingMode, setSyncedOperatingMode] = useState(dashboardPreferences.operatingMode);
-  const [savedWidgets, setWidgets] = useState<typeof DEFAULT_CONCIERGE_WIDGETS | null>(null);
-  const widgets = savedWidgets ?? DEFAULT_CONCIERGE_WIDGETS;
+  const { account, preferences: dashboardPreferences } = useConciergePreferences();
+  const [storedWidgets, saveWidgets] = useLocalPreference(conciergeKey(account, "widgets:" + dashboardPreferences.operatingMode));
+  const widgets = parseConciergeWidgets(storedWidgets, CONCIERGE_OPERATING_MODE_CONFIG[dashboardPreferences.operatingMode].widgetDefaults);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
 
   const userId = user?.id;
@@ -631,38 +627,6 @@ export default function DashboardPage() {
     }, 0);
     return () => window.clearTimeout(timer);
   }, [userId, onboardingComplete]);
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      let initialWidgets = DEFAULT_CONCIERGE_WIDGETS;
-      try {
-        const stored = window.localStorage.getItem(CONCIERGE_WIDGET_STORAGE_KEY);
-        if (stored) initialWidgets = parseConciergeWidgets(stored);
-      } catch {
-        // Widget preferences should never block the dashboard.
-      }
-      setWidgets((current) => current ?? initialWidgets);
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, []);
-
-  if (syncedOperatingMode !== dashboardPreferences.operatingMode) {
-    setSyncedOperatingMode(dashboardPreferences.operatingMode);
-    setWidgets({ ...CONCIERGE_OPERATING_MODE_CONFIG[dashboardPreferences.operatingMode].widgetDefaults });
-  }
-
-  useEffect(() => {
-    if (!savedWidgets) return;
-    try {
-      window.localStorage.setItem(CONCIERGE_WIDGET_STORAGE_KEY, JSON.stringify(savedWidgets));
-    } catch {
-      // Widget preferences should never block the dashboard.
-    }
-  }, [savedWidgets]);
-
-  const handleDashboardPreferencesChange = useCallback((preferences: ConciergeDashboardPreferences) => {
-    setDashboardPreferences(preferences);
-  }, []);
 
   const operatingModeConfig = CONCIERGE_OPERATING_MODE_CONFIG[dashboardPreferences.operatingMode];
   const todayRequests = useMemo(() => requests.filter((request) => isToday(request.desired_date)), [requests]);
@@ -1204,7 +1168,7 @@ export default function DashboardPage() {
   ];
 
   const activeWidgetCount = Object.values(widgets).filter(Boolean).length;
-  const widgetTotalCount = Object.keys(DEFAULT_CONCIERGE_WIDGETS).length;
+  const widgetTotalCount = Object.keys(widgets).length;
 
   const modeActivityScore = useMemo(() => {
     const urgencyWeight = dashboardPreferences.operatingMode === "airbnb_cohost" ? 24 : dashboardPreferences.operatingMode === "provider" ? 22 : 18;
@@ -1483,10 +1447,7 @@ export default function DashboardPage() {
                     <h3>Mode co-hôte</h3>
                     <p>Statistiques, widgets et rapports s'adaptent au modèle choisi.</p>
                   </div>
-                  <ConciergeDashboardModeControls
-                    experienceLevel={user?.experience_level}
-                    onPreferencesChange={handleDashboardPreferencesChange}
-                  />
+                  <ConciergeDashboardModeControls />
                 </section>
 
                 <section className={styles.contentBlock}>
@@ -1770,10 +1731,7 @@ export default function DashboardPage() {
                       className={styles.widgetToggle}
                       data-enabled={enabled ? "true" : "false"}
                       aria-pressed={enabled}
-                      onClick={() => setWidgets((current) => {
-                        const previous = current ?? DEFAULT_CONCIERGE_WIDGETS;
-                        return { ...previous, [widget.id]: !previous[widget.id] };
-                      })}
+                      onClick={() => saveWidgets(JSON.stringify({ ...widgets, [widget.id]: !enabled }))}
                     >
                       <GripVertical size={16} aria-hidden="true" />
                       <Icon size={20} aria-hidden="true" />

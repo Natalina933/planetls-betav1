@@ -8,6 +8,7 @@ import {
   FiCreditCard,
   FiFileText,
   FiImage,
+  FiLayers,
   FiMessageSquare,
   FiSearch,
   FiSettings,
@@ -103,16 +104,19 @@ export const sidebarConfig: Record<UserType, SidebarItem[]> = {
       : []),
 
     { section: "Relations et communication", label: "Contacts propriétaires", path: "/dashboard/concierge/contacts", icon: FiUsers },
-    { label: "Rechercher un propriétaire", path: "/dashboard/concierge/recherche", icon: FiSearch },
+    { label: "Messagerie", path: "/dashboard/concierge/messages", icon: FiMessageSquare },
+
+    { section: "Réseau et collaborations", label: "Rechercher un propriétaire", path: "/dashboard/concierge/recherche", icon: FiSearch },
     {
       label: "Mes demandes",
       path: "/dashboard/concierge/demandes",
       icon: FiMessageSquare,
       notificationKey: "concierge-requests",
     },
-    { label: "Messagerie", path: "/dashboard/concierge/messages", icon: FiMessageSquare },
 
-    { section: "Services et partenaires", label: "Catalogue et packs de services", path: "/dashboard/concierge/services-packages", icon: FiBox },
+    { section: "Stocks et ressources", label: "Besoins estimés en stock", path: "/dashboard/concierge/stocks", icon: FiLayers },
+
+    { section: "Services et commercial", label: "Catalogue et packs de services", path: "/dashboard/concierge/services-packages", icon: FiBox },
 
     { section: "Gestion de l’activité", label: "Documents", path: "/dashboard/concierge/profile?tab=documents", icon: FiFileText },
     { label: "Devis et factures", path: "/dashboard/concierge/billing", icon: FiCreditCard },

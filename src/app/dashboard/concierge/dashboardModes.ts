@@ -1,4 +1,6 @@
-export type ConciergeDashboardMode = "essential" | "expert";
+import { displayModes, normalizeDisplayMode, type DisplayMode } from "../../../features/shared/displayModes.ts";
+
+export type ConciergeDashboardMode = DisplayMode;
 export type ConciergeOperatingMode = "airbnb_cohost" | "conciergerie" | "provider" | "mixed";
 export type ConciergeTextScale = "normal" | "large";
 export type ConciergeContrastMode = "standard" | "high";
@@ -23,14 +25,20 @@ export const CONCIERGE_DASHBOARD_MODE_CONFIG: Record<
     showStrategicPanels: boolean;
   }
 > = {
-  essential: {
-    label: "Essentiel",
+  simple: {
+    label: displayModes.simple,
     description: "Priorités du jour, peu de cartes, lecture plus directe.",
     maxTodayCards: 3,
     showStrategicPanels: false,
   },
+  standard: {
+    label: displayModes.standard,
+    description: "Toutes les rubriques, à déplier selon vos besoins.",
+    maxTodayCards: 4,
+    showStrategicPanels: false,
+  },
   expert: {
-    label: "Expert",
+    label: displayModes.expert,
     description: "Vue complète pour piloter portefeuille, prospection et performance.",
     maxTodayCards: 5,
     showStrategicPanels: true,
@@ -196,15 +204,11 @@ export const CONCIERGE_OPERATING_MODE_CONFIG: Record<
 };
 
 export const DEFAULT_CONCIERGE_DASHBOARD_PREFERENCES: ConciergeDashboardPreferences = {
-  mode: "essential",
+  mode: "standard",
   operatingMode: "conciergerie",
   textScale: "normal",
   contrast: "standard",
 };
-
-export function getDefaultConciergeDashboardMode(experienceLevel?: string | null): ConciergeDashboardMode {
-  return experienceLevel === "experimente" ? "expert" : "essential";
-}
 
 export function getDefaultConciergeOperatingMode(role?: string | null): ConciergeOperatingMode {
   if (role === "provider") return "provider";
@@ -241,7 +245,7 @@ export function parseConciergeDashboardPreferences(
     const parsed = JSON.parse(rawValue) as Partial<ConciergeDashboardPreferences>;
     const parsedOperatingMode = parsed.operatingMode;
     return {
-      mode: parsed.mode === "expert" || parsed.mode === "essential" ? parsed.mode : fallbackMode,
+      mode: normalizeDisplayMode(parsed.mode, fallbackMode),
       operatingMode:
         parsedOperatingMode === "airbnb_cohost" ||
         parsedOperatingMode === "conciergerie" ||

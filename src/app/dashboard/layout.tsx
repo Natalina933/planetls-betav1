@@ -18,7 +18,9 @@ import {
 } from "lucide-react";
 
 import Sidebar from "@/app/components/dashboard/Sidebar/Sidebar";
-import { CONCIERGE_RAIL_KEY, readConciergePreference, saveConciergePreference } from "@/app/components/dashboard/Sidebar/conciergeNavigation";
+import { useConciergePreferences } from "./concierge/useConciergePreferences";
+import { conciergeKey } from "./concierge/conciergePreferences";
+import { useLocalPreference } from "../../features/shared/useLocalPreference";
 import Navbar from "@/app/components/dashboard/navbar/DashboardNavbar";
 import { DashboardMobileExperience } from "@/app/components/dashboard/mobile/DashboardMobileExperience";
 import { useCurrentUser } from "@/app/components/hooks/useCurrentUser";
@@ -127,6 +129,8 @@ export default function DashboardLayout({
 
   const isConciergeHome = pathname === "/dashboard/concierge";
   const isConciergePage = pathname?.startsWith("/dashboard/concierge");
+  const { account } = useConciergePreferences(Boolean(isConciergePage));
+  const [rail, saveRail] = useLocalPreference(conciergeKey(account, "rail"));
   const isAdminPage = pathname?.startsWith("/dashboard/admin");
   const isProviderPage = pathname?.startsWith("/dashboard/provider");
 
@@ -343,7 +347,7 @@ export default function DashboardLayout({
     );
 
     const syncSidebar = () => setIsSidebarOpen(
-      desktopQuery.matches && (!isConciergePage || readConciergePreference(CONCIERGE_RAIL_KEY) !== "true"),
+      desktopQuery.matches && (!isConciergePage || rail !== "true"),
     );
 
     syncSidebar();
@@ -352,14 +356,14 @@ export default function DashboardLayout({
 
     return () =>
       desktopQuery.removeEventListener("change", syncSidebar);
-  }, [isConciergePage]);
+  }, [isConciergePage, rail, account]);
 
   const toggleSidebar = useCallback(() => {
     if (isConciergePage && window.matchMedia(`(min-width: ${sidebarBreakpoint + 1}px)`).matches) {
-      saveConciergePreference(CONCIERGE_RAIL_KEY, String(isSidebarOpen));
+      saveRail(String(isSidebarOpen));
     }
     setIsSidebarOpen(current => !current);
-  }, [isConciergePage, isSidebarOpen, sidebarBreakpoint]);
+  }, [isConciergePage, isSidebarOpen, sidebarBreakpoint, saveRail]);
   const closeConciergeDrawer = useCallback(() => setIsSidebarOpen(false), []);
 
   useEffect(() => {
