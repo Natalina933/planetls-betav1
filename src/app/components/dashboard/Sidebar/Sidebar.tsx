@@ -5,8 +5,7 @@ import Image from "next/image";
 import { usePathname, useSearchParams } from "next/navigation";
 import { FiX, FiChevronDown, FiChevronRight } from "react-icons/fi";
 import { useTheme } from "@/app/providers/ThemeProvider";
-import { conciergeGroupsForMode, getConciergeActiveLabel, parseConciergeGroups } from "./conciergeNavigation";
-import { displayModes, displayModeOptions, normalizeDisplayMode } from "@/features/shared/displayModes";
+import { getConciergeActiveLabel, groupConciergeNavigation, resolveConciergeGroups } from "./conciergeNavigation";
 import { useLocalPreference } from "@/features/shared/useLocalPreference";
 import { useConciergePreferences } from "@/app/dashboard/concierge/useConciergePreferences";
 import { conciergeKey } from "@/app/dashboard/concierge/conciergePreferences";
@@ -58,20 +57,21 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, toggleSidebar, closeConcierge
   const previousDrawerLocation = useRef(navigationKey);
   const [ownerGroup, setOwnerGroup] = useState<{ key: string; label: string | null } | null>(null);
   const isConcierge = userType === "concierge";
-  const { preferences: { mode, showFavorites }, updatePreference, account } = useConciergePreferences(isConcierge);
+  const { preferences: { showFavorites }, account } = useConciergePreferences(isConcierge);
   const conciergeItems = isConcierge ? sidebarConfig.concierge : [];
-  const conciergeGroups = conciergeGroupsForMode(sidebarConfig.concierge, mode);
+  const conciergeGroups = groupConciergeNavigation(sidebarConfig.concierge);
   const sections = conciergeGroups.flatMap(group => group.section ? [group.section] : []);
-  const [storedGroups, saveGroups] = useLocalPreference(conciergeKey(account, "groups:" + mode));
+  const [storedGroups, saveGroups] = useLocalPreference(conciergeKey(account, "groups"));
+  const [standardGroups] = useLocalPreference(conciergeKey(account, "groups:standard"));
+  const [expertGroups] = useLocalPreference(conciergeKey(account, "groups:expert"));
   const [storedFavorites, saveFavorites] = useLocalPreference(conciergeKey(account, "favorites"));
   const favoriteIds = parseNavigationFavoriteIds(storedFavorites, conciergeItems.map(item => item.path));
   const favoriteItems = favoriteIds
     .map(id => conciergeItems.find(item => item.path === id))
     .filter((item): item is typeof sidebarConfig.concierge[number] => item !== undefined);
   const favoritesHeadingId = useId();
-  const openConciergeGroups = mode === "expert" && storedGroups === null
-    ? sections : parseConciergeGroups(storedGroups, sections);
-  const groupContext = JSON.stringify([account, mode, navigationKey]);
+  const openConciergeGroups = resolveConciergeGroups(storedGroups, standardGroups, expertGroups, sections);
+  const groupContext = JSON.stringify([account, navigationKey]);
   const [collapsedActiveGroup, setCollapsedActiveGroup] = useState<string | null>(null);
   const [previousNavigation, setPreviousNavigation] = useState(groupContext);
   if (previousNavigation !== groupContext) {
@@ -316,15 +316,6 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, toggleSidebar, closeConcierge
         </div>
 
         <div className={styles.sidebarBody}>
-        {isConcierge && !compact && (
-          <label className={styles.conciergeMode}>
-            Mode d’affichage
-            <select value={mode} disabled={!account}
-              onChange={event => updatePreference("mode", normalizeDisplayMode(event.target.value))}>
-              {displayModeOptions.map(option => <option key={option} value={option}>{displayModes[option]}</option>)}
-            </select>
-          </label>
-        )}
         <nav className={styles.nav}>
           {isConcierge && showFavorites && favoriteItems.length > 0 && (
             <section className={styles.conciergeFavorites} aria-labelledby={favoritesHeadingId}>

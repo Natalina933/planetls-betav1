@@ -21,6 +21,10 @@ const getFavorites = (sidebar: Locator) => sidebar.getByRole("region", { name: "
 const getMenuButton = (page: Page) => page.getByRole("button", { name: "Ouvrir ou fermer le menu", exact: true });
 const getGroup = (sidebar: Locator, name: string) => sidebar.getByRole("button", { name: new RegExp(`^${name}(?:$|\\s)`) });
 const getLink = (sidebar: Locator, name: string) => sidebar.getByRole("link", { name, exact: true });
+const getModeButton = (page: Page, mode: "simple" | "standard" | "expert") =>
+  page.getByRole("group", { name: "Mode d'affichage" }).getByRole("button", {
+    name: new RegExp(`^${mode === "simple" ? "Simplifié" : mode === "standard" ? "Standard" : "Expert"}`),
+  });
 
 async function openGroups(sidebar: Locator) {
   for (const section of sections) {
@@ -292,47 +296,46 @@ test("02C : modes partagés, changement sans navigation et captures responsives"
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(conciergePath);
   const sidebar = getSidebar(page);
-  const selector = sidebar.getByLabel("Mode d’affichage");
   const dashboardUrl = page.url();
+  const destinations = await sidebar.locator("nav a").evaluateAll(links => links.map(link => link.getAttribute("href")));
+  const operations = getGroup(sidebar, "Opérations");
+  await operations.click();
+  await expect(operations).toHaveAttribute("aria-expanded", "true");
+  await expect(sidebar.getByLabel("Mode d’affichage")).toHaveCount(0);
 
   for (const mode of ["simple", "standard", "expert"] as const) {
     await page.setViewportSize({ width: 1440, height: 900 });
-    await selector.selectOption(mode);
+    await getModeButton(page, mode).click();
     await expect(page.locator("body")).toHaveAttribute("data-concierge-dashboard-mode", mode);
     expect(page.url()).toBe(dashboardUrl);
     await expect(sidebar.locator('a[aria-current="page"]')).toHaveText("Tableau de bord");
+    await expect(sidebar.locator("nav button[aria-controls] > span:first-child")).toHaveText(sections);
+    expect(await sidebar.locator("nav a").evaluateAll(links => links.map(link => link.getAttribute("href")))).toEqual(destinations);
+    await expect(operations).toHaveAttribute("aria-expanded", "true");
     if (mode === "simple") {
-      await expect(sidebar.locator("nav button[aria-controls] > span:first-child")).toHaveText(["Toutes les autres fonctionnalités"]);
-      await expect(sidebar.locator("nav a")).toHaveCount(17);
       await expect(page.getByRole("link", { name: "Ouvrir les alertes", exact: true }))
         .toHaveAttribute("href", "/dashboard/concierge/alertes");
-    } else {
-      await expect(sidebar.locator("nav button[aria-controls] > span:first-child")).toHaveText(sections);
     }
 
-    const cockpit = page.getByRole("group", { name: "Mode d'affichage" });
-    const modeLabel = mode === "simple" ? "Simplifié" : mode === "standard" ? "Standard" : "Expert";
-    await expect(cockpit.getByRole("button", { name: new RegExp(`^${modeLabel}`) })).toHaveAttribute("aria-pressed", "true");
-    await cockpit.getByRole("button", { name: new RegExp(`^${modeLabel}`) }).click();
+    await expect(getModeButton(page, mode)).toHaveAttribute("aria-pressed", "true");
     const otherMode = mode === "expert" ? "standard" : "expert";
-    const otherLabel = otherMode === "standard" ? "Standard" : "Expert";
-    await cockpit.getByRole("button", { name: new RegExp(`^${otherLabel}`) }).click();
-    await expect(selector).toHaveValue(otherMode);
+    await getModeButton(page, otherMode).click();
     await expect(page.locator("body")).toHaveAttribute("data-concierge-dashboard-mode", otherMode);
-    await selector.selectOption(mode);
+    await expect(operations).toHaveAttribute("aria-expanded", "true");
+    await getModeButton(page, mode).click();
     await expect(page.locator("body")).toHaveAttribute("data-concierge-dashboard-mode", mode);
-    await expect(cockpit.getByRole("button", { name: new RegExp(`^${modeLabel}`) })).toHaveAttribute("aria-pressed", "true");
+    await expect(getModeButton(page, mode)).toHaveAttribute("aria-pressed", "true");
     expect(page.url()).toBe(dashboardUrl);
 
     if (mode === "simple") {
-      const secondary = getGroup(sidebar, "Toutes les autres fonctionnalités");
+      const secondary = getGroup(sidebar, "Gestion de l’activité");
       await secondary.click();
       await expect(getLink(sidebar, "Documents")).toBeVisible();
       await getLink(sidebar, "Documents").click();
       await expect(page).toHaveURL(/\/profile\?tab=documents$/);
       await expect(sidebar.locator('a[aria-current="page"]')).toHaveText("Documents");
       await page.goto(conciergePath);
-      await expect(selector).toHaveValue("simple");
+      await expect(getModeButton(page, "simple")).toHaveAttribute("aria-pressed", "true");
     }
 
     await page.screenshot({ path: testInfo.outputPath(`concierge-${mode}-1440-deployee.png`) });
@@ -347,7 +350,8 @@ test("02C : modes partagés, changement sans navigation et captures responsives"
       await expect(sidebar).toHaveAttribute("inert", "");
       await getMenuButton(page).click();
       await expect(sidebar).not.toHaveAttribute("inert");
-      await expect(selector).toHaveValue(mode);
+      await expect(page.locator("body")).toHaveAttribute("data-concierge-dashboard-mode", mode);
+      await expect(sidebar.locator("nav button[aria-controls] > span:first-child")).toHaveText(sections);
       await expect(sidebar.locator('a[aria-current="page"]')).toHaveCount(1);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await page.screenshot({ path: testInfo.outputPath(`concierge-${mode}-${width}-tiroir-ouvert.png`) });
@@ -376,44 +380,102 @@ test("02C : préférences isolées entre comptes, onglets et reconnexion", async
   });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(conciergePath);
-  const modeA = getSidebar(page).getByLabel("Mode d’affichage");
-  await expect(modeA).toHaveValue("standard");
+  await expect(getModeButton(page, "standard")).toHaveAttribute("aria-pressed", "true");
   expect(await page.evaluate(() => localStorage.getItem("planetls-concierge-dashboard-preferences")))
     .toBe('{"mode":"essential","contrast":"high"}');
 
-  await modeA.selectOption("expert");
+  await getModeButton(page, "expert").click();
   await expect(page.locator("body")).toHaveAttribute("data-concierge-dashboard-mode", "expert");
   const secondTab = await context.newPage();
   await configureSession(secondTab);
   await secondTab.setViewportSize({ width: 1440, height: 900 });
   await secondTab.goto(conciergePath);
-  const modeSecondTab = getSidebar(secondTab).getByLabel("Mode d’affichage");
-  await expect(modeSecondTab).toHaveValue("expert");
-  await modeA.selectOption("simple");
-  await expect(modeSecondTab).toHaveValue("simple");
+  await expect(getModeButton(secondTab, "expert")).toHaveAttribute("aria-pressed", "true");
+  await getModeButton(page, "simple").click();
+  await expect(getModeButton(secondTab, "simple")).toHaveAttribute("aria-pressed", "true");
   await secondTab.close();
   await page.reload();
-  await expect(modeA).toHaveValue("simple");
+  await expect(getModeButton(page, "simple")).toHaveAttribute("aria-pressed", "true");
 
   sessionUser = accountB;
   await page.reload();
-  const modeB = getSidebar(page).getByLabel("Mode d’affichage");
-  await expect(modeB).toHaveValue("standard");
-  await modeB.selectOption("standard");
+  await expect(getModeButton(page, "standard")).toHaveAttribute("aria-pressed", "true");
+  await getModeButton(page, "standard").click();
   sessionUser = accountA;
   await page.reload();
-  await expect(getSidebar(page).getByLabel("Mode d’affichage")).toHaveValue("simple");
+  await expect(getModeButton(page, "simple")).toHaveAttribute("aria-pressed", "true");
 
   sessionUser = accountB;
   await page.reload();
-  await expect(getSidebar(page).getByLabel("Mode d’affichage")).toHaveValue("standard");
+  await expect(getModeButton(page, "standard")).toHaveAttribute("aria-pressed", "true");
   sessionUser = null;
   await page.goto("/login");
   expect(await page.evaluate(() => localStorage.getItem("planetls:concierge:11111111-1111-4111-8111-111111111111:dashboard")))
     .toContain('"mode":"simple"');
   sessionUser = accountA;
   await page.goto(conciergePath);
-  await expect(getSidebar(page).getByLabel("Mode d’affichage")).toHaveValue("simple");
+  await expect(getModeButton(page, "simple")).toHaveAttribute("aria-pressed", "true");
+});
+
+test("NAV-04 : groupes communs, migration compatible et isolation des comptes", async ({ page, context }) => {
+  const accountA = { id: "11111111-1111-4111-8111-111111111111", firstName: "Sophie", role: "concierge", onboarding_complete: true };
+  const accountB = { id: "22222222-2222-4222-8222-222222222222", firstName: "Mina", role: "concierge", onboarding_complete: true };
+  let sessionUser = accountA;
+  const configureSession = async (target: Page) => {
+    await target.route("**/api/auth/session", route => route.fulfill({ json: { user: sessionUser, expires: "2099-01-01T00:00:00Z" } }));
+    await target.route("**/api/profiles/current", route => route.fulfill({ json: sessionUser }));
+  };
+  await configureSession(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(conciergePath);
+  await page.evaluate(() => {
+    localStorage.setItem("planetls:concierge:11111111-1111-4111-8111-111111111111:groups", "{");
+    localStorage.setItem("planetls:concierge:11111111-1111-4111-8111-111111111111:groups:standard", '["Opérations","Services et partenaires"]');
+    localStorage.setItem("planetls:concierge:11111111-1111-4111-8111-111111111111:groups:expert", '["Stocks et ressources"]');
+    localStorage.setItem("planetls:concierge:11111111-1111-4111-8111-111111111111:groups:simple", '["Toutes les autres fonctionnalités"]');
+    localStorage.setItem("planetls-concierge-sidebar-groups", '["Réseau et collaborations"]');
+  });
+  await page.reload();
+  const sidebar = getSidebar(page);
+  await expect(getGroup(sidebar, "Opérations")).toHaveAttribute("aria-expanded", "true");
+  await expect(getGroup(sidebar, "Services et commercial")).toHaveAttribute("aria-expanded", "true");
+  await expect(getGroup(sidebar, "Stocks et ressources")).toHaveAttribute("aria-expanded", "false");
+  await getGroup(sidebar, "Stocks et ressources").click();
+  const commonKey = "planetls:concierge:11111111-1111-4111-8111-111111111111:groups";
+  expect(JSON.parse((await page.evaluate(key => localStorage.getItem(key), commonKey))!)).toEqual([
+    "Opérations", "Services et commercial", "Stocks et ressources",
+  ]);
+  expect(await page.evaluate(() => localStorage.getItem("planetls:concierge:11111111-1111-4111-8111-111111111111:groups:standard")))
+    .toBe('["Opérations","Services et partenaires"]');
+
+  const secondTab = await context.newPage();
+  await configureSession(secondTab);
+  await secondTab.goto(conciergePath);
+  await getGroup(getSidebar(secondTab), "Stocks et ressources").click();
+  await expect(getGroup(sidebar, "Stocks et ressources")).toHaveAttribute("aria-expanded", "false");
+  await secondTab.close();
+  await getModeButton(page, "expert").click();
+  await expect(getGroup(sidebar, "Opérations")).toHaveAttribute("aria-expanded", "true");
+  await expect(getGroup(sidebar, "Stocks et ressources")).toHaveAttribute("aria-expanded", "false");
+  await page.reload();
+  await expect(getGroup(sidebar, "Services et commercial")).toHaveAttribute("aria-expanded", "true");
+
+  sessionUser = accountB;
+  await page.reload();
+  await expect(getGroup(sidebar, "Opérations")).toHaveAttribute("aria-expanded", "false");
+  await expect(getGroup(sidebar, "Réseau et collaborations")).toHaveAttribute("aria-expanded", "false");
+  await getGroup(sidebar, "Opérations").click();
+  sessionUser = accountA;
+  await page.reload();
+  await expect(getGroup(sidebar, "Opérations")).toHaveAttribute("aria-expanded", "true");
+  await expect(getGroup(sidebar, "Services et commercial")).toHaveAttribute("aria-expanded", "true");
+  await page.evaluate(key => localStorage.setItem(key, "[]"), commonKey);
+  await page.reload();
+  await expect(getGroup(sidebar, "Opérations")).toHaveAttribute("aria-expanded", "false");
+  await expect(getGroup(sidebar, "Services et commercial")).toHaveAttribute("aria-expanded", "false");
+  expect(await page.evaluate(key => localStorage.getItem(key), commonKey)).toBe("[]");
+  expect(await page.evaluate(() => localStorage.getItem("planetls-concierge-sidebar-groups")))
+    .toBe('["Réseau et collaborations"]');
 });
 
 test("02D : favoris ordonnés, persistants et isolés par compte dans tous les modes", async ({ page, context }, testInfo) => {
@@ -467,18 +529,17 @@ test("02D : favoris ordonnés, persistants et isolés par compte dans tous les m
   await page.reload();
   await expect(favorites.locator("a")).toHaveText(["Missions et interventions", "Planning"]);
 
+  for (const mode of ["simple", "standard", "expert"] as const) {
+    await getModeButton(page, mode).click();
+    await expect(favorites.locator("a")).toHaveText(["Missions et interventions", "Planning"]);
+    await expect(page).toHaveURL(conciergePath);
+  }
+
   const missionLink = favorites.getByRole("link", { name: "Missions et interventions", exact: true });
   await missionLink.click();
   await expect(page).toHaveURL(/\/dashboard\/concierge\/missions$/);
   await expect(missionLink).toHaveAttribute("aria-current", "page");
   await expect(sidebar.locator('nav a[aria-current="page"]')).toHaveCount(1);
-
-  const modeSelector = sidebar.getByLabel("Mode d’affichage");
-  for (const mode of ["simple", "standard", "expert"] as const) {
-    await modeSelector.selectOption(mode);
-    await expect(favorites.locator("a")).toHaveText(["Missions et interventions", "Planning"]);
-    await expect(page).toHaveURL(/\/dashboard\/concierge\/missions$/);
-  }
 
   const secondTab = await context.newPage();
   await configureSession(secondTab);

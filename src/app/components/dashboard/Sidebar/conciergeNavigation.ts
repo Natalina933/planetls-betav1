@@ -1,19 +1,34 @@
-import type { DisplayMode } from "../../../../features/shared/displayModes";
-
 type Entry = { label: string; path: string };
 
 export const CONCIERGE_GROUPS_KEY = "planetls-concierge-sidebar-groups";
 export const CONCIERGE_RAIL_KEY = "planetls-concierge-sidebar-rail";
 
-export function parseConciergeGroups(value: string | null, sections: readonly string[]): string[] {
+function parseStoredConciergeGroups(value: string | null, sections: readonly string[]): string[] | null {
+  if (value === null) return null;
   try {
-    const stored: unknown = JSON.parse(value ?? "[]");
-    if (!Array.isArray(stored)) return [];
+    const stored: unknown = JSON.parse(value);
+    if (!Array.isArray(stored) || !stored.every(item => typeof item === "string")) return null;
     return sections.filter(section => stored.includes(section)
       || (section === "Services et commercial" && stored.includes("Services et partenaires")));
   } catch {
-    return [];
+    return null;
   }
+}
+
+export function parseConciergeGroups(value: string | null, sections: readonly string[]): string[] {
+  return parseStoredConciergeGroups(value, sections) ?? [];
+}
+
+export function resolveConciergeGroups(
+  common: string | null,
+  standard: string | null,
+  expert: string | null,
+  sections: readonly string[],
+): string[] {
+  return parseStoredConciergeGroups(common, sections)
+    ?? parseStoredConciergeGroups(standard, sections)
+    ?? parseStoredConciergeGroups(expert, sections)
+    ?? [];
 }
 
 export function groupConciergeNavigation<T extends Entry & { section?: string }>(items: readonly T[]) {
@@ -23,17 +38,6 @@ export function groupConciergeNavigation<T extends Entry & { section?: string }>
     groups[groups.length - 1].items.push(item);
   }
   return groups;
-}
-
-const dailyPaths = new Set(["", "/planning", "/missions", "/sejours", "/logements", "/messages", "/profile?tab=overview"]
-  .map(suffix => "/dashboard/concierge" + suffix));
-
-export function conciergeGroupsForMode<T extends Entry & { section?: string }>(items: readonly T[], mode: DisplayMode) {
-  if (mode !== "simple") return groupConciergeNavigation(items);
-  return [
-    { section: undefined, items: items.filter(item => dailyPaths.has(item.path)) },
-    { section: "Toutes les autres fonctionnalités", items: items.filter(item => !dailyPaths.has(item.path)) },
-  ].filter(group => group.items.length);
 }
 
 /** Une seule entrée courante, même lorsque deux liens partagent une destination. */

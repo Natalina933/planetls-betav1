@@ -1213,28 +1213,6 @@ $admin-accent-soft: #e3e8f2;
         &, .link, .closeBtn { transition: none; }
     }
 }
-.conciergeMode {
-    display: grid;
-    gap: var(--ds-space-1);
-    padding: var(--ds-space-2);
-    color: var(--concierge-nav-text, var(--ds-color-text-primary));
-    font-size: 0.875rem;
-    font-weight: 600;
-
-    select {
-        width: 100%;
-        min-height: 40px;
-        padding-inline: var(--ds-space-2);
-        border: 1px solid currentColor;
-        border-radius: var(--ds-radius-control);
-        font: inherit;
-        color: inherit;
-        background: transparent;
-        option { background: Canvas; color: CanvasText; }
-        &:focus-visible { outline: var(--ds-focus-outline); }
-    }
-}
-
 .conciergeGroupToggle {
     display: flex;
     align-items: center;

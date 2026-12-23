@@ -13,10 +13,10 @@ import {
 import { conciergeKey } from "../app/dashboard/concierge/conciergePreferences.ts";
 import { parseConciergeDashboardPreferences } from "../app/dashboard/concierge/dashboardModes.ts";
 import {
-  conciergeGroupsForMode,
   getConciergeActiveLabel,
   groupConciergeNavigation,
   parseConciergeGroups,
+  resolveConciergeGroups,
 } from "../app/components/dashboard/Sidebar/conciergeNavigation.ts";
 
 const directory = "../app/components/dashboard/Sidebar/";
@@ -31,21 +31,12 @@ const prefix = "/dashboard/concierge";
 test("les trois modes conservent les mêmes destinations et la sélection, y compris Welcome si activé", () => {
   assert.deepEqual(Object.values(displayModes), ["Simplifié", "Standard", "Expert"]);
   for (const list of [entries, allEntries]) {
-    for (const mode of displayModeOptions) {
-      const result = conciergeGroupsForMode(list, mode);
-      if (mode === "simple") {
-        assert.deepEqual(result[0].items.map(item => item.label), [
-          "Tableau de bord", "Planning", "Missions et interventions", "Voyageurs et séjours",
-          "Logements", "Messagerie", "Mon compte",
-        ]);
-        assert.equal(result[1].section, "Toutes les autres fonctionnalités");
-        assert.ok(result[1].items.some(item => item.label === "Documents"));
-      } else assert.deepEqual(result, groupConciergeNavigation(list));
-      const visible = result.flatMap(group => group.items);
-      assert.deepEqual(visible.map(item => item.path).sort(), list.map(item => item.path).sort());
-      assert.equal(getConciergeActiveLabel(visible, prefix + "/profile", "tab=documents"), "Documents");
-      assert.equal(getConciergeActiveLabel(visible, prefix + "/interventions/new", ""), "Missions et interventions");
-    }
+    const result = groupConciergeNavigation(list);
+    assert.equal(result.filter(group => group.section).length, 7);
+    const visible = result.flatMap(group => group.items);
+    assert.deepEqual(visible.map(item => item.path).sort(), list.map(item => item.path).sort());
+    assert.equal(getConciergeActiveLabel(visible, prefix + "/profile", "tab=documents"), "Documents");
+    assert.equal(getConciergeActiveLabel(visible, prefix + "/interventions/new", ""), "Missions et interventions");
   }
 });
 
@@ -145,12 +136,13 @@ test("le snapshot serveur du hook ne lit pas localStorage", () => {
   assert.equal(renderToString(createElement(PreferenceProbe)), "<span>default</span>");
 });
 
-test("les contrôles partagent la préférence et les alertes restent indépendantes du mode", () => {
-  for (const file of [directory + "Sidebar.tsx", "../app/dashboard/concierge/ConciergeDashboardModeControls.tsx"]) {
-    const source = readFileSync(new URL(file, import.meta.url), "utf8");
-    assert.match(source, /useConciergePreferences\(/);
-    assert.match(source, /updatePreference\("mode",/);
-  }
+test("le mode est contrôlé depuis le cockpit et les alertes restent indépendantes du mode", () => {
+  const sidebar = readFileSync(new URL(directory + "Sidebar.tsx", import.meta.url), "utf8");
+  const controls = readFileSync(new URL("../app/dashboard/concierge/ConciergeDashboardModeControls.tsx", import.meta.url), "utf8");
+  assert.match(sidebar, /useConciergePreferences\(/);
+  assert.doesNotMatch(sidebar, /updatePreference\("mode",|conciergeGroupsForMode/);
+  assert.match(controls, /useConciergePreferences\(/);
+  assert.match(controls, /updatePreference\("mode",/);
   for (const file of ["../app/components/dashboard/navbar/DashboardNavbar.tsx", "../app/dashboard/concierge/ConciergeReferenceDashboard.tsx"]) {
     const source = readFileSync(new URL(file, import.meta.url), "utf8");
     assert.match(source, /\/dashboard\/concierge\/alertes/);
@@ -215,6 +207,16 @@ test("les préférences de groupes restaurent seulement les rubriques connues", 
   for (const value of [null, "{", "{}", "true"]) assert.deepEqual(parseConciergeGroups(value, sections), []);
 });
 
+test("les groupes communs priment sur Standard puis Expert, y compris une liste vide", () => {
+  const sections = groups.flatMap(({ section }) => section ? [section] : []);
+  const standard = '["Opérations","Services et partenaires"]';
+  const expert = '["Stocks et ressources"]';
+  assert.deepEqual(resolveConciergeGroups(null, standard, expert, sections), ["Opérations", "Services et commercial"]);
+  assert.deepEqual(resolveConciergeGroups("[]", standard, expert, sections), []);
+  assert.deepEqual(resolveConciergeGroups('["Compte et assistance"]', standard, expert, sections), ["Compte et assistance"]);
+  assert.deepEqual(resolveConciergeGroups("{", "{}", expert, sections), ["Stocks et ressources"]);
+  assert.deepEqual(resolveConciergeGroups('[1]', null, null, sections), []);
+});
 test("le contrat de rendu maintient le clavier, le rail et le polling des demandes", () => {
   const sidebar = readFileSync(new URL(directory + "Sidebar.tsx", import.meta.url), "utf8");
   const link = readFileSync(new URL(directory + "ConciergeSidebarLink.tsx", import.meta.url), "utf8");
