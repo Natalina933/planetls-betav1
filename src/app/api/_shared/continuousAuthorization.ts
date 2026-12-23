@@ -1,7 +1,8 @@
 import { contractConditionsSchema } from "../../../features/housing-collaborations/contractConditions.ts";
 import { collaborationLifecycle, lifecycleRecord, type CollaborationLifecycleRow } from "./collaborationLifecycle.ts";
 import { agreedServiceSlugs, isContinuousCollaboration } from "./continuousCollaboration.ts";
-import { getStayNeedForServiceSlug, SERVICE_CODES } from "./stayNeeds.ts";
+import { getStayNeedForServiceSlug, normalizeStayNeed, SERVICE_CODES, STAY_NEED_SERVICE_SLUGS } from "./stayNeeds.ts";
+import type { ReservationRow } from "./reservations";
 import type { LooseSupabaseClient } from "./untypedSupabase";
 
 type Link = CollaborationLifecycleRow & {
@@ -68,6 +69,14 @@ export async function continuousAuthorization(db: LooseSupabaseClient, row: Link
     quote: quote.data,
     request: request.data,
     contractId: contract.data.id as string,
+    allowsShare(actions: unknown) {
+      if (!Array.isArray(actions)) return false;
+      if (!actions.length) return Boolean(this.serviceState("admin_booking_management"));
+      return actions.every(action => {
+        const need = normalizeStayNeed(action);
+        return need && this.serviceState(STAY_NEED_SERVICE_SLUGS[need]);
+      });
+    },
     coversPeriod(start: string, end: string) {
       const from = new Date(start), until = new Date(end);
       if (!(from < until)) return false;
@@ -85,4 +94,34 @@ export async function continuousAuthorization(db: LooseSupabaseClient, row: Link
       return state === "AUTOMATIQUE" || state === "SUR_DEMANDE" ? state : null;
     },
   };
+}
+
+/** Revalider le partage courant, sans transformer une réservation autonome en mandat. */
+export async function currentReservationShare(db: LooseSupabaseClient, reservation: ReservationRow) {
+  const metadata = lifecycleRecord(reservation.metadata);
+  const storedId = metadata.collaboration_id;
+  if (storedId != null && (typeof storedId !== "string" || !storedId.trim())) return false;
+  let linkId = storedId;
+  if (reservation.contract_id) {
+    const contract = await db.from("services_contracts").select("collaboration_id")
+      .eq("id", reservation.contract_id).maybeSingle();
+    if (contract.error || !contract.data) return false;
+    if (storedId && storedId !== contract.data.collaboration_id) return false;
+    linkId = contract.data.collaboration_id;
+  }
+  if (!linkId) return true;
+  const { data: link, error } = await db.from("housing_collaborations")
+    .select("id,housing_id,owner_profile_id,concierge_profile_id,status,scope,ends_on,quote_id,service_request_id")
+    .eq("id", linkId).maybeSingle();
+  if (error || !link || link.owner_profile_id !== reservation.owner_profile_id
+    || link.concierge_profile_id !== reservation.concierge_profile_id) return false;
+  if (!requiresSignedContract(link)) return collaborationLifecycle(link).canCreateInterventions;
+
+  const housingIds = [metadata.housing_id, metadata.property_housing_id].filter(id => id != null);
+  if (!reservation.contract_id || !housingIds.length || housingIds.some(id => String(id) !== String(link.housing_id))) return false;
+  const permission = await continuousAuthorization(db, link);
+  return !!permission && permission.contractId === reservation.contract_id
+    && (!reservation.property_id || reservation.property_id === permission.request.property_id)
+    && permission.coversPeriod(reservation.check_in_at, reservation.check_out_at)
+    && permission.allowsShare(metadata.requested_actions ?? []);
 }

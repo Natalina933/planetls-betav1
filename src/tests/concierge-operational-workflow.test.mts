@@ -24,6 +24,7 @@ const services = ["guest_checkin_checkout", "cleaning_turnover", "linen_change"]
 
 // Transport-only double: PK conflicts and failure recovery, never PostgreSQL/RLS proof.
 class Memory {
+  beforeRead?: (table: string) => void;
   tables: Record<string, Row[]>;
   fail: { table: string; op: string; after?: number } | null = null;
   constructor(continuous = false) {
@@ -57,6 +58,11 @@ class Query {
   eq(key: string, value: unknown) { this.filters.push(row => row[key] === value); return this; }
   in(key: string, values: unknown[]) { this.filters.push(row => values.includes(row[key])); return this; }
   contains(key: string, value: Row) { this.filters.push(row => Object.entries(value).every(([k, v]) => row[key]?.[k] === v)); return this; }
+  or(expression: string) {
+    const id = expression.split(",")[0].split(".eq.")[1];
+    this.filters.push(row => row.reservation_id === id || row.metadata?.reservation_id === id || row.metadata?.reservation_workflow_id === id);
+    return this;
+  }
   order() { return this; }
   limit(count: number) { this.count = count; return this; }
   range(_start: number, end: number) { this.count = end + 1; return this; }
@@ -64,6 +70,7 @@ class Query {
   upsert(value: Row | Row[], options: Row) { this.insert(value); this.op = "upsert"; this.options = options; return this; }
   update(value: Row) { this.op = "update"; this.values = [value]; return this; }
   async result(single = false) {
+    if (this.op === "read") this.db.beforeRead?.(this.table);
     const fail = this.db.fail;
     if (fail?.table === this.table && fail.op === this.op) {
       if (!fail.after) { this.db.fail = null; return { data: null, error: { code: "fixture", message: "Injected failure" } }; }
@@ -357,4 +364,80 @@ test("routes opérationnelles : rôle concierge refusé pour commander, tiers re
   assert.equal((await outsider.POST(terminationReq, context)).status, 404);
   const participant = loader(db, concierge, "concierge")("@/app/api/housing-collaborations/[id]/termination/route");
   assert.equal((await participant.POST(terminationReq, context)).status, 202);
+});
+
+test("partage continu : le détail direct et les modifications réévaluent le mandat du séjour", async () => {
+  const db = new Memory(true);
+  await activate(db);
+  const link = db.tables.housing_collaborations[0];
+  const row = db.tables.reservations[0];
+  Object.assign(row, {
+    property_id: null, contract_id: "contract", status: "shared", traveler_first_name: "Privé",
+    check_in_at: "2026-12-25T15:00:00Z", check_out_at: "2026-12-27T10:00:00Z", adults_count: 2, guest_count: 2,
+    metadata: { collaboration_id: cid, housing_id: "42", requested_actions: ["checkin", "checkout", "linen"] },
+  });
+  const context = { params: Promise.resolve({ id: stay }) };
+  const path = "@/app/api/reservations/[id]/route";
+  const api = loader(db, concierge, "concierge")(path);
+  const patch = (body: Row) => api.PATCH({ json: async () => body }, context);
+  const read = () => api.GET({}, context);
+  async function refused() {
+    const before = structuredClone(row);
+    for (const response of [await read(), await patch({ action: "take_over" })]) {
+      assert.equal(response.status, 403);
+      assert.deepEqual(await response.json(), { error: "Accès refusé." });
+    }
+    assert.deepEqual(row, before);
+    assert.equal(db.tables.missions.length, 0);
+  }
+  assert.equal((await read()).status, 200);
+  assert.equal((await loader(db, third, "concierge")(path).GET({}, context)).status, 403);
+  assert.equal((await loader(db, concierge, "owner")(path).GET({}, context)).status, 403);
+  for (const status of ["pending_handover", "scheduled", "paused", "ended", "cancelled"]) {
+    link.status = status;
+    await refused();
+  }
+  assert.equal((await loader(db)(path).GET({}, context)).status, 200);
+  link.status = "active";
+  row.metadata.housing_id = "43";
+  await refused();
+  row.metadata.housing_id = "42";
+  row.metadata.requested_actions.push("courses");
+  await refused();
+  row.metadata.requested_actions.pop();
+  const version = db.tables.services_contract_versions[0];
+  version.status = "signing";
+  await refused();
+  version.status = "signed";
+  const signature = db.tables.contract_version_signatures.pop();
+  await refused();
+  db.tables.contract_version_signatures.push(signature!);
+  row.metadata.collaboration_id = third;
+  await refused();
+  row.metadata.collaboration_id = cid;
+  assert.equal((await patch({ metadata: { collaboration_id: null } })).status, 403);
+  assert.equal((await patch({ metadata: { requested_actions: ["cleaning"] } })).status, 403);
+  assert.equal(row.metadata.collaboration_id, cid);
+  db.fail = { table: "housing_collaborations", op: "read", after: 1 };
+  assert.equal((await patch({ action: "acknowledge" })).status, 403);
+  assert.equal(row.status, "shared");
+  db.beforeRead = table => {
+    if (table === "workflow_events") link.status = "paused";
+  };
+  assert.equal((await patch({ action: "acknowledge" })).status, 403);
+  assert.equal(row.status, "shared");
+  db.beforeRead = undefined;
+  link.status = "active";
+  assert.equal((await patch({ action: "acknowledge" })).status, 200);
+  assert.equal(row.status, "acknowledged");
+  assert.equal(db.tables.missions.length, 0);
+  link.status = "paused";
+  await refused();
+  link.status = "active";
+  for (let attempt = 0; attempt < 2; attempt++) {
+    assert.equal((await patch({ action: "take_over" })).status, 200);
+    assert.equal(db.tables.missions.length, 3);
+    assert.equal(db.tables.invoices.length, 0);
+    assert.ok(db.tables.missions.every(mission => mission.metadata.reservation_step !== "cleaning"));
+  }
 });

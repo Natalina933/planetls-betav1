@@ -1,3 +1,4 @@
+import { currentReservationShare } from "@/app/api/_shared/continuousAuthorization";
 import { NextRequest, NextResponse } from "next/server";
 import {
   RESERVATION_PARTICIPANT_ROLES,
@@ -451,7 +452,7 @@ function scheduleChangeBody(changes: ReservationScheduleChange[], impactedMissio
   return `${summary}. ${impacted}`;
 }
 
-async function loadReservationContext(id: string) {
+async function loadReservationContext(id: string, role: string, userId: string) {
   const loadLinkedMissions = async (useReservationLink: boolean) => {
     return dbAny
       .from("missions")
@@ -480,6 +481,16 @@ async function loadReservationContext(id: string) {
   if (error || !data) return { reservation: null, error };
 
   const reservation = data as ReservationRow;
+  if (role !== "admin" && role !== "super_admin") {
+    if (reservation.owner_profile_id !== userId && reservation.concierge_profile_id !== userId) {
+      return { reservation: null, denied: true };
+    }
+    const linked = reservation.contract_id != null || reservation.metadata?.collaboration_id != null;
+    if (linked && !canAccessOwnerNotes(reservation, role, userId)
+      && (!canAccessConciergeNotes(reservation, role, userId) || !(await currentReservationShare(dbAny, reservation)))) {
+      return { reservation: null, denied: true };
+    }
+  }
   const [{ data: profiles }, { data: property }, { data: missions }, workflowEventsRes] = await Promise.all([
     dbAny
       .from("profiles")
@@ -596,22 +607,14 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
 
     const { userId, role } = guard.auth;
     const { id } = await params;
-    const context = await loadReservationContext(decodeURIComponent(id));
+    const context = await loadReservationContext(decodeURIComponent(id), role, userId);
+    if (context.denied) return NextResponse.json({ error: "Accès refusé." }, { status: 403 });
 
     if (context.error) {
       console.error("[GET /api/reservations/[id]] load error:", context.error);
       return NextResponse.json({ error: "Erreur chargement reservation" }, { status: 500 });
     }
     if (!context.reservation) return NextResponse.json({ error: "Reservation introuvable" }, { status: 404 });
-
-    if (
-      role !== "admin" &&
-      role !== "super_admin" &&
-      context.reservation.owner_profile_id !== userId &&
-      context.reservation.concierge_profile_id !== userId
-    ) {
-      return NextResponse.json({ error: "Acces refuse" }, { status: 403 });
-    }
 
     return NextResponse.json(publicDetail(context, role, userId));
   } catch (error) {
@@ -629,17 +632,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     const { id } = await params;
     const reservationId = decodeURIComponent(id);
     const body = (await req.json()) as Record<string, unknown>;
-    const { reservation } = await loadReservationContext(reservationId);
-
+    const { reservation, denied } = await loadReservationContext(reservationId, role, userId);
+    if (denied) return NextResponse.json({ error: "Accès refusé." }, { status: 403 });
     if (!reservation) return NextResponse.json({ error: "Reservation introuvable" }, { status: 404 });
-    if (
-      role !== "admin" &&
-      role !== "super_admin" &&
-      reservation.owner_profile_id !== userId &&
-      reservation.concierge_profile_id !== userId
-    ) {
-      return NextResponse.json({ error: "Acces refuse" }, { status: 403 });
-    }
 
     const action = cleanString(body.action);
     const metadata = isRecord(reservation.metadata) ? reservation.metadata : {};
@@ -783,12 +778,23 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       }
 
       if (isRecord(patch.metadata)) {
+        // Les rattachements et les prestations passent par le parcours de partage.
+        for (const key of ["collaboration_id", "housing_id", "property_housing_id", "requested_actions"]) {
+          if (hasOwnPatchField(patch.metadata, key) && JSON.stringify(patch.metadata[key]) !== JSON.stringify(metadata[key])) {
+            return NextResponse.json({ error: "Périmètre du partage non modifiable." }, { status: 403 });
+          }
+        }
         Object.assign(nextMetadata, patch.metadata);
         changedFields.push("metadata");
       }
     }
 
     updatePayload.metadata = nextMetadata;
+    // Le planning ou les droits ont pu changer pendant le traitement de la demande.
+    if ((canAccessConciergeNotes(reservation, role, userId) || scheduleChanges.length > 0)
+      && !(await currentReservationShare(dbAny, { ...reservation, ...updatePayload }))) {
+      return NextResponse.json({ error: "Accès refusé." }, { status: 403 });
+    }
 
     const { data, error } = await dbAny
       .from("reservations")
@@ -859,12 +865,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       });
     }
 
-    const context = await loadReservationContext(reservationId);
+    const context = await loadReservationContext(reservationId, role, userId);
+    if (context.denied) return NextResponse.json({ error: "Accès refusé." }, { status: 403 });
     if (!context.reservation) return NextResponse.json({ error: "Relecture impossible." }, { status: 500 });
-    if (role !== "admin" && role !== "super_admin" &&
-        context.reservation.owner_profile_id !== userId && context.reservation.concierge_profile_id !== userId) {
-      return NextResponse.json({ error: "Accès refusé." }, { status: 403 });
-    }
     const responsePayload = {
       ...publicDetail(context, role, userId),
       changed_fields: changedFields.filter((field) => field !== "access_instructions" &&

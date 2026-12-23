@@ -1,3 +1,4 @@
+import * as authorization from "../app/api/_shared/continuousAuthorization.ts";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -59,6 +60,7 @@ async function call(method: typeof methods[number], role = "owner", userId = "o"
     "@/app/api/_shared/reservations": reservations,
     "@/app/api/_shared/reservationScheduleChanges": schedule,
     "@/app/api/_shared/workflowEvents": { recordWorkflowEvent: async () => {} },
+    "@/app/api/_shared/continuousAuthorization": authorization,
     "@/app/api/_shared/stayMissionAssignments": {
       createOrReuseStayMissions: async () => ({ ok: true, missions: [mission] }),
     },

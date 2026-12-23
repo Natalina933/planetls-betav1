@@ -14,7 +14,6 @@ import { db } from "@/app/lib/dbServer";
 import { collectHousingReferenceIds, getHousingReferenceId, getListingLabel } from "@/app/lib/listingReferences";
 import { requireApiRole } from "@/server/auth/roleGuards";
 import { continuousAuthorization, requiresSignedContract } from "@/app/api/_shared/continuousAuthorization";
-import { normalizeStayNeed, STAY_NEED_SERVICE_SLUGS } from "@/app/api/_shared/stayNeeds";
 import { collaborationLifecycle } from "@/app/api/_shared/collaborationLifecycle";
 import { validateGuestCounts } from "@/app/lib/planningTextParser";
 
@@ -235,12 +234,7 @@ export async function POST(req: NextRequest) {
       const actions = metadata.requested_actions ?? [];
       if (!permission || !permission.coversPeriod(checkInAt, checkOutAt)
         || (isUuidLike(propertyId) && propertyId !== permission.request.property_id)
-        || !Array.isArray(actions) || (actions.length === 0
-        ? !permission.serviceState("admin_booking_management")
-        : actions.some(action => {
-          const need = normalizeStayNeed(action);
-          return !need || !permission.serviceState(STAY_NEED_SERVICE_SLUGS[need]);
-        }))) {
+        || !permission.allowsShare(actions)) {
         return NextResponse.json({ error: "Partage non autorisé par le contrat en vigueur." }, { status: 403 });
       }
     }
