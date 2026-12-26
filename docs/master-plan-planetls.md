@@ -16,6 +16,21 @@ Les rapports historiques de pilotage et d'audit profils sont conservés dans `do
 
 Les contradictions historiques restent ouvertes, sans arbitrage implicite : priorité de #12 (P0 contre des recommandations P2), fermeture de #10/#11 et #16, statut d'exécution des migrations, nombres de tests profils, et choix de schémas pour #15. La liste GitHub consultée le 26 décembre conserve #10–#17 ouvertes. Garder les rapports comme pièces d'historique; ne pas transformer leurs recommandations en décisions, ne pas fermer de ticket et ne pas lancer de migration sur cette seule base.
 
+**Synchronisation GitHub du 26 décembre.** Un commentaire de suivi `PLS-REPRISE-20261226-03` a été ajouté à chacune des Issues #10–#17 sans remplacer leur description, leurs critères, leur historique, leurs labels ou leur priorité. Les huit restent ouvertes. Les affirmations de rapports historiques y sont qualifiées comme telles; elles ne valent pas validation actuelle du code ou de Cloud.
+
+| Issue | Référence / priorité | Dépendances et état opérationnel |
+|---|---|---|
+| [#20 SEC-COLLAB — transitions sécurisées](https://github.com/Natalina933/planetls-betav1/issues/20) | `PLS-COLLAB-SEC-CONSOLIDATION-01` · P0 | Conception 18/18 D validée; implémentation partielle, tests locaux avec doubles rapportés. |
+| [#21 COLLAB-01 à 03 — découverte et demandes](https://github.com/Natalina933/planetls-betav1/issues/21) | `PLS-COLLAB-01` · P1 | Partiel; cadrage profil #13 à réutiliser, sans dupliquer l’édition du profil Artisan. |
+| [#22 COLLAB-04 à 06 — qualification et commerce](https://github.com/Natalina933/planetls-betav1/issues/22) | `PLS-COLLAB-01` · P1 | Partiel; dépend du contexte de demande #21 et des contrôles #20. |
+| [#23 COLLAB-07 à 09 — contrat et activation](https://github.com/Natalina933/planetls-betav1/issues/23) | `PLS-COLLAB-01`, `PLS-COLLAB-SEC-CONSOLIDATION-01` · P0 pour les contrôles, P1 pour les fonctionnalités | Partiel; dépend du devis #22 et des contrôles #20. |
+| [#24 COLLAB-10 à 12 — opérations et sortie](https://github.com/Natalina933/planetls-betav1/issues/24) | `PLS-COLLAB-01`, `PLS-COLLAB-SEC-CONSOLIDATION-01` · P0 pour suspension/révocation, P1 pour les fonctionnalités | Partiel; dépend de l’activation #23 et des contrôles #20. |
+| [#25 Navigation commune et modes](https://github.com/Natalina933/planetls-betav1/issues/25) | `PLS-UX-COMMUN-01`, NAV-04 · P1 | Partiel; NAV-04 local reste acquis, cockpit coordonné sous #26. |
+| [#26 Cockpit Conciergerie](https://github.com/Natalina933/planetls-betav1/issues/26) | `CONCIERGE-COCKPIT-UX-01` · P1 | Conception 10/10 D validée, réalisation partielle; dépend de la navigation #25. |
+| [#27 Recettes Cloud isolées](https://github.com/Natalina933/planetls-betav1/issues/27) | SEC-COLLAB, `PLS-COLLAB-01` · P0 | **Bloqué** jusqu’à autorisation explicite et cible isolée; dépend des contrôles locaux #20/#23 et de la préparation profils #16/#17. Aucun accès Cloud effectué. |
+
+Les Issues #20–#27 sont ouvertes; leurs descriptions contiennent périmètre, critères et preuves attendues. Les labels existants pertinents sont utilisés, sans création de nouveaux labels. Les commentaires et Issues ne certifient pas les affirmations historiques : les tests avec doubles restent distincts de la recette Cloud. **NO-GO bêta maintenu.**
+
 ## PLS-COLLAB-SEC-CONSOLIDATION-01 — Journal des décisions du 23 décembre 2026
 
 **SEC-COLLAB — 🟠 Partiel · P0 Critique. NO-GO sécurité COLLAB. NO-GO bêta PlanetLS.** Nathalie valide les six options D de SEC-COLLAB-01D à 01I en complément des douze options D du 22 décembre (`ce7e9c9a`). **18/18 en conception uniquement.** Le [référentiel transversal](securite-collaborations.md) relie décisions, écarts, preuves, lots et recettes 01 à 30 des quatre espaces.
