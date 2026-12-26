@@ -49,6 +49,46 @@ Le document officiel de pilotage est `docs/master-plan-planetls.md`.
 
 Après toute évolution fonctionnelle, technique ou métier significative, analyser les fichiers modifiés et mettre à jour ce Master Plan dans la même mission. La mise à jour doit refléter l'état réel du code, le statut de la fonctionnalité, les priorités, la roadmap, les dépendances, les limites, les nouvelles idées et les décisions importantes. Ne pas créer un nouvel audit lorsque l'information peut être intégrée au document principal.
 
+## Synchronisation GitHub / Master Plan — Règles permanentes
+
+La synchronisation systématique entre GitHub Issues, le Master Plan, les développements et les preuves de validation s'applique à toutes les missions PlanetLS et à tous les agents IA (Copilot, Codex, et futurs agents). Validée par Nathalie le 24 décembre 2026.
+
+### 12 Principes fondamentaux
+
+1. **Source unique de stratégie :** Master Plan reste le référentiel fonctionnel et stratégique définitif.
+2. **Suivi opérationnel :** GitHub Issues constitue le suivi opérationnel et les tâches à court terme.
+3. **Recherche préalable :** Chaque mission doit rechercher un ticket existant avant toute création (éviter doublons).
+4. **Référencement croisé :** Chaque ticket référence l'identifiant de mission du Master Plan dans sa description.
+5. **Spécification des tickets :** Périmètre clair, priorité (P0–P4), dépendances, critères d'acceptation, preuves attendues.
+6. **Statuts distingués :** Conception → Conception validée → Implémentation → Tests locaux → Validation Cloud → Recette.
+7. **Synchronisation fin de mission :** Mise à jour Master Plan + commentaires GitHub informatifs + liens commits.
+8. **Commits et pull requests :** Référencer le ticket GitHub dans les messages (ex: `#123`).
+9. **Fermeture encadrée :** Aucun ticket ne doit être fermé prématurément (risque de perte de contexte).
+10. **Fermeture interdite :** Validation humaine (Nathalie), recette réelle (Cloud, non doubles), preuve sécurité obligatoires.
+11. **Décisions stratégiques :** Toutes les décisions fonctionnelles restent soumises à validation de Nathalie.
+12. **Éviter duplication :** Pas de duplication inutile du Master Plan dans GitHub. Liens et résumés suffisent.
+
+### Vérification préalable obligatoire
+
+Avant chaque mission importante, exécuter :
+```bash
+git branch --show-current
+git status --short
+git diff --stat
+git diff --check
+git log -5 --oneline
+```
+Consulter Master Plan pour dépendances et arbitrages existants.
+
+### Labels GitHub — Organisation commune
+
+**Priorité :** `P0 · Critique`, `P1 · Prioritaire`, `P2 · Important`, `P3 · Confort`, `P4 · Évolution future`<br>
+**Domaine :** `Propriétaire`, `Conciergerie`, `Artisan`, `Administration`, `Transversal`<br>
+**Nature :** `UX`, `Fonctionnalité`, `Sécurité`, `Anomalie`, `Documentation`, `Tests`, `Migration`<br>
+**Statut métier :** `À faire`, `Conception validée`, `En cours`, `Partiel`, `À tester`, `Validation Cloud requise`, `Bloqué`, `Terminé`, `Obsolète`
+
+Chaque ticket utilise minimum 1 label Priorité + 1+ Domaine + 1 Nature (si pertinent).
+
 Le code, les migrations réellement appliquées et les tests sont les sources de vérité. La présence d'une page, d'un composant ou d'une route ne suffit pas pour déclarer une fonctionnalité terminée.
 
 Statuts autorisés : `✅ Terminé`, `🟡 En cours`, `🟠 Partiel`, `🔴 À faire`, `⚠️ Bloqué`, `⏸️ Reporté`, `❌ Abandonné`.

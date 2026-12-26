@@ -1,5 +1,21 @@
 # Master Plan PlanetLS
 
+**Synchronisation GitHub / Master Plan** — 24 décembre 2026. Validée par Nathalie : les 12 principes permanents de synchronisation GitHub/Master Plan s'appliquent à toutes les missions et tous les agents (Copilot, Codex, futurs). Voir [AGENTS.md](../AGENTS.md#synchronisation-github--master-plan--règles-permanentes) pour détails. Vérification préalable obligatoire avant chaque mission : statut Git, dépendances, arbitrages existants, conflits.
+
+## PLS-REPRISE-20261226-02 — Références documentaires et niveaux de preuve — 26 décembre 2026
+
+Les rapports historiques de pilotage et d'audit profils sont conservés dans `docs/` : [PLS-PILOTAGE-GITHUB-01-RAPPORT.md](PLS-PILOTAGE-GITHUB-01-RAPPORT.md), [PLS-PILOTAGE-GITHUB-01-SYNTHESE.md](PLS-PILOTAGE-GITHUB-01-SYNTHESE.md), [PROFILS-AUDIT-01-RAPPORT.md](PROFILS-AUDIT-01-RAPPORT.md), [PROFILS-AUDIT-01-SYNTHESE.md](PROFILS-AUDIT-01-SYNTHESE.md) et [PROFILS-AUDIT-02-CONSOLIDATION-SUMMARY.md](PROFILS-AUDIT-02-CONSOLIDATION-SUMMARY.md). Ils documentent les analyses et recommandations du 24 décembre; ils ne constituent pas une approbation actuelle des actions proposées.
+
+| Étape | État documenté au 26 décembre | Portée de la preuve |
+|---|---|---|
+| Conception validée | SEC-COLLAB : 18/18 options D; COLLAB-01 à 12 : 12/12 options D; décisions UX communes et Conciergerie documentées. | Validation de conception seulement; ne prouve ni implémentation ni recette. |
+| Implémentation locale | SEC-COLLAB reste partiel. NAV-04 est déclaré terminé pour la structure locale de la sidebar Conciergerie; cockpit et autres exigences UX restent partiels. | Code local et comportement Cloud sont des états distincts. |
+| Tests avec doubles | Le journal SEC-COLLAB rapporte 86 tests ciblés sur huit fichiers avec doubles. Les rapports profils donnent des décomptes divergents. | Les doubles ne prouvent ni persistance, ni SQL, ni RLS, ni isolation réelle. Ne pas additionner les décomptes historiques. |
+| Recette Cloud | Aucune recette Cloud n'est établie par la présente consolidation; l'application réelle des migrations profils n'est pas prouvée par la seule présence des fichiers SQL. | Toute recette réelle reste soumise à une autorisation distincte et à un environnement isolé. |
+| Validation finale | Aucune validation finale de sécurité ou de bêta n'est documentée ici. | **NO-GO bêta maintenu.** Une validation humaine et les preuves de recette requises restent nécessaires. |
+
+Les contradictions historiques restent ouvertes, sans arbitrage implicite : priorité de #12 (P0 contre des recommandations P2), fermeture de #10/#11 et #16, statut d'exécution des migrations, nombres de tests profils, et choix de schémas pour #15. La liste GitHub consultée le 26 décembre conserve #10–#17 ouvertes. Garder les rapports comme pièces d'historique; ne pas transformer leurs recommandations en décisions, ne pas fermer de ticket et ne pas lancer de migration sur cette seule base.
+
 ## PLS-COLLAB-SEC-CONSOLIDATION-01 — Journal des décisions du 23 décembre 2026
 
 **SEC-COLLAB — 🟠 Partiel · P0 Critique. NO-GO sécurité COLLAB. NO-GO bêta PlanetLS.** Nathalie valide les six options D de SEC-COLLAB-01D à 01I en complément des douze options D du 22 décembre (`ce7e9c9a`). **18/18 en conception uniquement.** Le [référentiel transversal](securite-collaborations.md) relie décisions, écarts, preuves, lots et recettes 01 à 30 des quatre espaces.
